@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as z from "zod";
 
@@ -71,46 +71,43 @@ function describeIssue(issue: z.ZodIssue): string {
   }
 }
 
-function invalidProfileMessage(issues: z.ZodIssue[]): string {
+function invalidProfileMessage(issues: z.ZodIssue[], filename: string): string {
   if (issues.length === 0) {
-    return `Candidate profile file has an invalid shape (${PROFILE_FILENAME}).`;
+    return `Candidate profile file has an invalid shape (${filename}).`;
   }
 
   return issues.map(describeIssue).join("\n");
 }
 
-function readProfileFile(): unknown {
+function readProfileFile(profilePath: string): unknown {
+  const filename = basename(profilePath);
   let text: string;
   try {
-    text = readFileSync(candidateProfilePath, "utf8");
+    text = readFileSync(profilePath, "utf8");
   } catch (error) {
     const code =
       typeof error === "object" && error !== null && "code" in error
         ? error.code
         : undefined;
     if (code === "ENOENT") {
-      throw new CandidateProfileError(
-        `Candidate profile file is missing (${PROFILE_FILENAME}).`,
-      );
+      throw new CandidateProfileError(`Candidate profile file is missing (${filename}).`);
     }
-    throw new CandidateProfileError(
-      `Candidate profile file could not be read (${PROFILE_FILENAME}).`,
-    );
+    throw new CandidateProfileError(`Candidate profile file could not be read (${filename}).`);
   }
 
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    throw new CandidateProfileError(
-      `Candidate profile file is not valid JSON (${PROFILE_FILENAME}).`,
-    );
+    throw new CandidateProfileError(`Candidate profile file is not valid JSON (${filename}).`);
   }
 }
 
-export function getCandidateProfile(): CandidateProfile {
-  const parsed = candidateProfileSchema.safeParse(readProfileFile());
+export function getCandidateProfile(profilePath = candidateProfilePath): CandidateProfile {
+  const parsed = candidateProfileSchema.safeParse(readProfileFile(profilePath));
   if (!parsed.success) {
-    throw new CandidateProfileError(invalidProfileMessage(parsed.error.issues));
+    throw new CandidateProfileError(
+      invalidProfileMessage(parsed.error.issues, basename(profilePath)),
+    );
   }
   return parsed.data;
 }
