@@ -39,7 +39,7 @@ const listingSchema = z.strictObject({
   reportedPay: reportedPaySchema.optional(),
 });
 
-const saveJobInputSchema = z.strictObject({
+export const saveJobInputSchema = z.strictObject({
   listing: listingSchema,
   fit: nonEmptyString,
   gaps: nonEmptyString,

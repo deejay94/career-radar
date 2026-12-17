@@ -21,7 +21,7 @@ const boardConfigSchema = z.strictObject({
   databasePath: nonEmptyString,
 });
 
-const searchQuerySchema = z.strictObject({
+export const searchQuerySchema = z.strictObject({
   titleTerms: z.array(nonEmptyString).optional(),
   limit: z.number().int().positive(),
 });
