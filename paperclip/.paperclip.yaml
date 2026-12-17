@@ -1,0 +1,88 @@
+schema: "paperclip/v1"
+agents:
+  job-discovery:
+    role: "general"
+    capabilities: "Reviews assigned openings against verified experience and reports a shortlist on the task."
+    adapter:
+      config:
+        model: "auto"
+      runner: "legacy"
+      type: "cursor"
+    permissions:
+      canCreateAgents: true
+      canCreateSkills: true
+    permissionGrants:
+      -
+        permissionKey: "agents:configure"
+      -
+        permissionKey: "agents:read"
+      -
+        permissionKey: "agents:suggest-changes"
+      -
+        permissionKey: "audit:view_agent_actions"
+      -
+        permissionKey: "inbox:manage"
+        scope:
+          responsibleUserOnly: true
+      -
+        permissionKey: "skills:create"
+      -
+        permissionKey: "skills:suggest-changes"
+      -
+        permissionKey: "tasks:assign"
+      -
+        permissionKey: "tasks:assign_scope"
+        scope:
+          subtreeRootAgentId: "bb509344-ea34-4030-b1b7-442826230e8e"
+      -
+        permissionKey: "tasks:manage_active_checkouts"
+      -
+        permissionKey: "tools:manage_connections"
+      -
+        permissionKey: "tools:manage_profiles"
+      -
+        permissionKey: "tools:manage_runtime"
+      -
+        permissionKey: "tools:use"
+      -
+        permissionKey: "tools:view_audit"
+    appearance:
+      characterVersion: "cap-v1"
+      paletteId: "bubblegum-sky"
+      schemaVersion: 1
+schemaVersion: 7
+sidebar:
+  agents:
+    - "job-discovery"
+tasks:
+  car-1:
+    comments:
+      -
+        metadata:
+          version: 1
+          authorizationReason: "allow_self"
+          sections:
+            -
+              title: "Authorization"
+              rows:
+                -
+                  label: "Reason"
+                  type: "key_value"
+                  value: "allow_self"
+        authorAgentSlug: "job-discovery"
+        authorType: "agent"
+        body: "## Shortlist (2 saved)\n\nSearch succeeded: 50 live Ashby openings returned. Filtered against verified profile evidence (professional TypeScript/React room-booking app, 2021–2024; personal Python API-summary scripts, 2024), target roles, Remote/US or DC hybrid, and ≥$150k base preference.\n\n### 1. Senior Product Engineer - Americas — saved\n- Link: https://jobs.ashbyhq.com/Ashby/751768c6-8d97-4e91-a57d-6b85ce4b5a37\n- Matched: Target title Product Engineer; Remote-US; reported $178K–$250K. Stack listed as TypeScript/React/Node/Postgres with prior stack experience **not required**; verified TypeScript/React professional work is relevant.\n- Gap / unknown: Listing expects end-to-end product ownership (specs, wireframes, ambiguous product+tech) and says not to apply without project ownership experience; profile does not verify ownership scope, backend/GraphQL depth, or product complexity. Senior cultural bar vs thin evidence portfolio.\n- Why review further: Closest title + location/pay fit on the board; stack barrier is explicitly soft.\n\n### 2. Demo Engineer — saved\n- Link: https://jobs.ashbyhq.com/Ashby/1d7ac90f-ce1c-41ed-9c5b-b0dc8e561a39\n- Matched: Remote-US; reported $177K–$238.7K. Fit signals stress JSON/REST APIs, scripting, and automation—transferable from verified Python public-API scripts. Adjacent to Forward Deployed Engineer.\n- Gap / unknown: No verified demo/sandbox, GTM, or ATS experience (bonuses, not hard reqs). Listing warns if you mainly want production product features. Interest alignment vs Product Engineer targets is unclear.\n- Why review further: Defensible API/automation overlap; only if internal tooling/demo systems are appealing.\n\n### Not shortlisted (examples)\n- Staff Product / Staff Design / Staff Platform (Americas): Staff scope and design-system or infra bars exceed verified evidence.\n- Design Engineer - Americas: TypeScript/React could transfer, but listing treats strong visual design taste as a fit bar; CSS/design evidence absent; pay floor $126K may miss $150k preference depending on offer.\n- EU/UK/Canada engineering postings: outside stated US / Remote-US preference.\n- Sales, CS, Implementation, Security, DevSecOps: role or skill mismatch with verified evidence.\n\n**Save status:** 2 recommendations saved (Senior Product Engineer - Americas; Demo Engineer). Nothing applied; employers not contacted."
+        createdAt: "2026-12-17T19:13:49.134Z"
+    completedAt: "2026-12-17T19:13:49.079Z"
+    createdAt: "2026-12-17T19:12:32.578Z"
+    documents:
+      -
+        title: "Continuation Summary"
+        format: "markdown"
+        key: "continuation-summary"
+        path: "tasks/car-1/documents/continuation-summary.md"
+    identifier: "CAR-1"
+    priority: "medium"
+    startedAt: "2026-12-17T19:12:33.228Z"
+    status: "done"
+    updatedAt: "2026-12-17T19:13:49.137Z"
