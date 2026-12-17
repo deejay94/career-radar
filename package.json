@@ -5,7 +5,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
-    "test": "node --test src/career-radar.test.ts",
+    "dashboard": "node dist/web.js",
+    "test": "tsc -p tsconfig.build.json && node --test src/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
