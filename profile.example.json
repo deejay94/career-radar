@@ -1,0 +1,28 @@
+{
+  "targetRoles": [
+    "Software Engineer",
+    "Product Engineer",
+    "Forward Deployed Engineer",
+    "Developer Advocate",
+    "Member of Technical Staff"
+  ],
+  "preferences": {
+    "workplace": "remote or Washington, DC hybrid",
+    "location": "United States",
+    "minimumBasePay": 150000
+  },
+  "evidence": [
+    {
+      "built": "A room-booking app for the fictional Northwind Library Cooperative",
+      "technologies": ["TypeScript", "React"],
+      "setting": "professional",
+      "timeframe": "2021-2024"
+    },
+    {
+      "built": "Personal scripts that collect public API data into a weekly summary",
+      "technologies": ["Python"],
+      "setting": "personal",
+      "timeframe": "2024"
+    }
+  ]
+}
