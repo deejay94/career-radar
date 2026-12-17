@@ -18,6 +18,7 @@ const nonEmptyString = z.string().min(1);
 const boardConfigSchema = z.strictObject({
   boardName: nonEmptyString,
   company: nonEmptyString,
+  databasePath: nonEmptyString,
 });
 
 const searchQuerySchema = z.strictObject({

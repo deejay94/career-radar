@@ -1,4 +1,5 @@
 {
   "boardName": "Ashby",
-  "company": "Ashby"
+  "company": "Ashby",
+  "databasePath": "data/recommendations.sqlite"
 }
