@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { refreshDashboard, JOBICY_URLS } from "../dist/discoverJobs.js";
 import { JobDashboard, type IncomingJob } from "../dist/jobDashboard.js";
 import { matchTitleFamily } from "./titleFamilies.ts";
 
@@ -59,15 +60,28 @@ describe("job dashboard", () => {
     assert.equal(dashboard.list(undefined, "applied")[0]?.appliedAt, now.toISOString());
   });
 
-  it("skips roles posted more than a day ago", () => {
+  it("keeps roles from the last 48 hours and skips older ones", () => {
     const dashboard = new JobDashboard(":memory:");
     const result = dashboard.addRecent(
-      [job({ postedAt: "2026-12-15T12:00:00.000Z", title: "Product Engineer" })],
+      [
+        job({ id: "recent", postedAt: "2026-12-16T03:00:00.000Z", title: "Developer Advocate" }),
+        job({ id: "old", postedAt: "2026-12-15T12:00:00.000Z", title: "Product Engineer" }),
+      ],
       [],
       "United States",
       now,
     );
-    assert.deepEqual(result, { added: 0, alreadyTracked: 0 });
-    assert.equal(dashboard.list().length, 0);
+    assert.deepEqual(result, { added: 1, alreadyTracked: 0 });
+    assert.equal(dashboard.list()[0]?.titleFamily, "Developer Advocate");
+  });
+
+  it("reads the engineer, advocate, and devrel feeds", async () => {
+    const seen: string[] = [];
+    const fetcher = async (url: string | URL | Request) => {
+      seen.push(String(url));
+      return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+    };
+    await refreshDashboard(new JobDashboard(":memory:"), fetcher, now);
+    assert.deepEqual(seen, [...JOBICY_URLS]);
   });
 });

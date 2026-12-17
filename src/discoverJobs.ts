@@ -16,7 +16,11 @@ const jobicyResponseSchema = z.object({
   jobs: z.array(jobicyJobSchema).optional().default([]),
 });
 
-export const JOBICY_URL = "https://jobicy.com/api/v2/remote-jobs?count=50&tag=engineer";
+export const JOBICY_URLS = [
+  "https://jobicy.com/api/v2/remote-jobs?count=100&tag=engineer",
+  "https://jobicy.com/api/v2/remote-jobs?count=50&tag=advocate",
+  "https://jobicy.com/api/v2/remote-jobs?count=50&tag=devrel",
+];
 
 export function parseJobicyJobs(payload: unknown): IncomingJob[] {
   const parsed = jobicyResponseSchema.safeParse(payload);
@@ -39,11 +43,21 @@ export async function refreshDashboard(
   fetcher: typeof fetch = fetch,
   now = new Date(),
 ): Promise<{ added: number; alreadyTracked: number }> {
-  const response = await fetcher(JOBICY_URL);
-  if (!response.ok) {
-    throw new Error(`Jobicy request failed with status ${response.status}.`);
+  const jobs: IncomingJob[] = [];
+  const seen = new Set<string>();
+  for (const url of JOBICY_URLS) {
+    const response = await fetcher(url);
+    if (!response.ok) {
+      throw new Error(`Jobicy request failed with status ${response.status}.`);
+    }
+    for (const job of parseJobicyJobs(await response.json())) {
+      if (seen.has(job.id)) {
+        continue;
+      }
+      seen.add(job.id);
+      jobs.push(job);
+    }
   }
-  const jobs = parseJobicyJobs(await response.json());
   const profile = getCandidateProfile();
   const technologies = profile.evidence.flatMap((item) => item.technologies);
   return dashboard.addRecent(jobs, technologies, profile.preferences.location, now);

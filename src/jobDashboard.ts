@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { matchTitleFamily } from "./titleFamilies.js";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const POSTING_WINDOW_HOURS = 48;
+const POSTING_WINDOW_MS = POSTING_WINDOW_HOURS * 60 * 60 * 1000;
 
 export type IncomingJob = {
   id: string;
@@ -73,7 +74,7 @@ export function assessJob(
 }
 
 export function jobsPostedSince(jobs: readonly IncomingJob[], now: Date): IncomingJob[] {
-  const earliest = now.getTime() - DAY_MS;
+  const earliest = now.getTime() - POSTING_WINDOW_MS;
   return jobs.filter((job) => {
     const posted = Date.parse(job.postedAt);
     return Number.isFinite(posted) && posted >= earliest && posted <= now.getTime() + 60_000;

@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { getCandidateProfile } from "./getCandidateProfile.js";
-import { JobDashboard, type JobStatusFilter, type StoredJob } from "./jobDashboard.js";
+import { JobDashboard, POSTING_WINDOW_HOURS, type JobStatusFilter, type StoredJob } from "./jobDashboard.js";
 import { refreshDashboard } from "./discoverJobs.js";
 import { titleFamilies } from "./titleFamilies.js";
 
@@ -36,7 +36,7 @@ async function handleHome(url: URL, response: ServerResponse): Promise<void> {
   if (url.searchParams.get("refresh") !== "0") {
     try {
       const result = await refreshDashboard(dashboard);
-      notice = `Checked Jobicy. ${result.added} new matching roles from the last 24 hours. ${result.alreadyTracked} were already here.`;
+      notice = `Checked Jobicy. ${result.added} new matching roles from the last ${POSTING_WINDOW_HOURS} hours. ${result.alreadyTracked} were already here.`;
     } catch (error) {
       notice = error instanceof Error ? error.message : "The job board could not be reached.";
     }
@@ -137,7 +137,7 @@ function renderPage(input: {
 <body>
   <main>
     <h1>Career Radar</h1>
-    <p class="lede">Roles from the last 24 hours on Jobicy, grouped by the titles you are watching. Developer Advocate includes Technical Evangelist. Date added is the day a role first landed here.</p>
+    <p class="lede">Roles from the last ${POSTING_WINDOW_HOURS} hours on Jobicy, grouped by the titles you are watching. Developer Advocate includes Technical Evangelist. Date added is the day a role first landed here.</p>
     <p>Watching ${escapeHtml(profile.targetRoles.join(", "))}. Prefer ${escapeHtml(profile.preferences.location)}.</p>
     ${input.notice ? `<p>${escapeHtml(input.notice)}</p>` : ""}
     <form class="filters" method="get" action="/">
