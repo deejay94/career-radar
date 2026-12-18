@@ -49,17 +49,50 @@ const defaultDatabasePath = join(
 );
 
 export function matchesWorkplace(title: string, location: string): boolean {
+  const place = location.trim();
+  const scope = place.length > 0 ? place : title;
+  if (isOutsideUnitedStates(scope)) {
+    return false;
+  }
   const value = `${title} ${location}`.toLowerCase();
   if (value.includes("remote")) {
     return true;
   }
-  if (value.includes("district of columbia") || /washington,?\s*d\.?c\.?\b/.test(value)) {
+  if (mentionsDistrictOfColumbia(value)) {
     return true;
   }
   if (value.includes("united states")) {
     return true;
   }
   return /\b(usa|u\.s\.a?|us)\b/.test(value);
+}
+
+export function isExcludedTitle(title: string): boolean {
+  const value = title.toLowerCase();
+  return /\bintern(ships?)?\b/.test(value) || /\bdesigner\b/.test(value);
+}
+
+export function isDiscoverable(title: string, location: string): boolean {
+  return matchTitleFamily(title) !== null && !isExcludedTitle(title) && matchesWorkplace(title, location);
+}
+
+function mentionsDistrictOfColumbia(value: string): boolean {
+  return value.includes("district of columbia") || /washington,?\s*d\.?c\.?\b/.test(value);
+}
+
+function isOutsideUnitedStates(location: string): boolean {
+  const value = location.toLowerCase();
+  if (value.trim().length === 0) {
+    return false;
+  }
+  if (value.includes("united states") || mentionsDistrictOfColumbia(value)) {
+    return false;
+  }
+  if (/\b(usa|u\.s\.a?|us|worldwide|anywhere|global|north america|americas)\b/.test(value)) {
+    return false;
+  }
+  const remainder = value.replace(/\bremote\b/g, " ").replace(/[^a-z]+/g, " ").trim();
+  return remainder.length > 0;
 }
 
 export function formatReportedPay(job: IncomingJob): string | null {
@@ -194,7 +227,7 @@ export class JobDashboard {
       const addedAt = now.toISOString();
       for (const job of jobsPostedSince(jobs, now)) {
         const titleFamily = matchTitleFamily(job.title);
-        if (!titleFamily || !matchesWorkplace(job.title, job.location)) {
+        if (!titleFamily || !isDiscoverable(job.title, job.location)) {
           continue;
         }
         const notes = assessJob(job, technologies, minimumBasePay);
@@ -260,7 +293,7 @@ export class JobDashboard {
           role ?? null,
           role ?? null,
         ) as DashboardRow[];
-      return rows.map(toStoredJob).filter((job) => matchesWorkplace(job.title, job.location));
+      return rows.map(toStoredJob).filter((job) => isDiscoverable(job.title, job.location));
     } finally {
       /* Connection stays open. */
     }
@@ -279,12 +312,26 @@ export class JobDashboard {
         .all() as { title: string; location: string; added_on: string }[];
       return [
         ...new Set(
-          rows.filter((row) => matchesWorkplace(row.title, row.location)).map((row) => row.added_on),
+          rows.filter((row) => isDiscoverable(row.title, row.location)).map((row) => row.added_on),
         ),
       ];
     } finally {
       /* Connection stays open. */
     }
+  }
+
+  findByKey(jobKey: string): (StoredJob & { dismissed: boolean }) | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, job_key, source, company, title, location, posting_url, title_family,
+                posted_at, added_at, applied_at, evidence, gap, reported_pay, dismissed_at
+         FROM dashboard_jobs WHERE job_key = ?`,
+      )
+      .get(jobKey) as (DashboardRow & { dismissed_at: string | null }) | undefined;
+    if (!row) {
+      return null;
+    }
+    return { ...toStoredJob(row), dismissed: row.dismissed_at !== null };
   }
 
   setApplied(id: number, applied: boolean, now = new Date()): StoredJob | null {

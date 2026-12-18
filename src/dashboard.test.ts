@@ -128,6 +128,9 @@ describe("job dashboard", () => {
       [
         job({ id: "brazil", title: "Product Engineer", location: "Brazil", salaryMin: 115000, salaryMax: 185000, salaryCurrency: "USD", salaryPeriod: "yearly" }),
         job({ id: "poland", title: "Senior Software Engineer (Poland, Remote, B2B)", location: "Poland" }),
+        job({ id: "intern", title: "Software Engineering Internship", location: "USA" }),
+        job({ id: "designer", title: "Forward Deployed Product Designer", location: "USA" }),
+        job({ id: "singapore", title: "Software Engineer, Remote", location: "Singapore" }),
         job({ id: "dc", title: "Software Engineer", location: "Washington, DC" }),
         job({ id: "usa", title: "Staff Software Engineer", location: "USA", salaryMin: 180000, salaryMax: 220000, salaryCurrency: "USD", salaryPeriod: "yearly" }),
       ],
@@ -137,9 +140,9 @@ describe("job dashboard", () => {
       150000,
     );
 
-    assert.deepEqual(result, { added: 3, alreadyTracked: 0 });
+    assert.deepEqual(result, { added: 2, alreadyTracked: 0 });
     const titles = dashboard.list().map((item) => item.location);
-    assert.deepEqual(titles.sort(), ["Poland", "USA", "Washington, DC"]);
+    assert.deepEqual(titles.sort(), ["USA", "Washington, DC"]);
     const usa = dashboard.list().find((item) => item.location === "USA");
     assert.equal(usa?.reportedPay, "USD 180k–220k / yr");
     assert.equal(usa?.gap.includes("not on the listing"), false);

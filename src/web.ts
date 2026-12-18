@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { getCandidateProfile } from "./getCandidateProfile.js";
 import { JobDashboard, POSTING_WINDOW_HOURS, type JobStatusFilter, type StoredJob } from "./jobDashboard.js";
 import { refreshDashboard } from "./discoverJobs.js";
-import { titleFamilies } from "./titleFamilies.js";
+import { listRecommendations, type Recommendation } from "./recommendations.js";
+import { matchTitleFamily, titleFamilies } from "./titleFamilies.js";
 
 const port = Number(process.env.PORT ?? 8787);
 const dashboard = new JobDashboard();
@@ -54,8 +54,45 @@ async function handleHome(url: URL, response: ServerResponse): Promise<void> {
   const status = parseStatus(url.searchParams.get("status"));
   const role = parseRole(url.searchParams.get("role"));
   const jobs = dashboard.list(addedOn || undefined, status, role);
+  const shortlist = visibleShortlist(status, role);
+  const shortlistKeys = new Set(shortlist.map((item) => item.recommendation.jobKey));
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  response.end(renderPage({ notice, addedOn, status, role: role ?? "", jobs, dates: dashboard.addedDates() }));
+  response.end(
+    renderPage({
+      notice,
+      addedOn,
+      status,
+      role: role ?? "",
+      jobs: jobs.filter((job) => !shortlistKeys.has(job.jobKey)),
+      shortlist,
+      dates: dashboard.addedDates(),
+    }),
+  );
+}
+
+type ShortlistItem = {
+  recommendation: Recommendation;
+  job: StoredJob | null;
+};
+
+function visibleShortlist(status: JobStatusFilter, role?: string): ShortlistItem[] {
+  return listRecommendations().flatMap((recommendation) => {
+    const family = matchTitleFamily(recommendation.title);
+    if (role && family !== role) {
+      return [];
+    }
+    const job = dashboard.findByKey(recommendation.jobKey);
+    if (job?.dismissed) {
+      return [];
+    }
+    if (status === "applied" && job?.appliedAt == null) {
+      return [];
+    }
+    if (status === "waiting" && job?.appliedAt != null) {
+      return [];
+    }
+    return [{ recommendation, job: job && !job.dismissed ? job : null }];
+  });
 }
 
 async function handleApplied(id: number, request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -122,17 +159,21 @@ function renderPage(input: {
   status: JobStatusFilter;
   role: string;
   jobs: StoredJob[];
+  shortlist: ShortlistItem[];
   dates: string[];
 }): string {
-  const profile = getCandidateProfile();
   const groups = titleFamilies
     .map((family) => ({
       name: family.name,
       jobs: input.jobs.filter((job) => job.titleFamily === family.name),
     }))
     .filter((group) => group.jobs.length > 0);
-  const waiting = input.jobs.filter((job) => job.appliedAt === null).length;
-  const applied = input.jobs.length - waiting;
+  const tracked = [
+    ...input.jobs,
+    ...input.shortlist.flatMap((item) => (item.job ? [item.job] : [])),
+  ];
+  const waiting = tracked.filter((job) => job.appliedAt === null).length;
+  const applied = tracked.length - waiting;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -147,7 +188,6 @@ function renderPage(input: {
     h1 { font-size: 2rem; margin: 0 0 8px; letter-spacing: -0.03em; }
     h2 { font-size: 1.15rem; margin: 28px 0 10px; }
     p, li { color: var(--muted); }
-    .lede { max-width: 62ch; }
     form.filters, article { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
     form.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 14px; }
     label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); }
@@ -168,8 +208,6 @@ function renderPage(input: {
 <body>
   <main>
     <h1>Career Radar</h1>
-    <p class="lede">Roles from the last ${POSTING_WINDOW_HOURS} hours on <a href="https://jobicy.com/">Jobicy</a> and <a href="https://remotive.com/">Remotive</a> that say remote, Washington, DC, or the United States. Forward Deployed Engineer includes field, customer, and implementation titles. Developer Advocate includes evangelist and developer relations titles. Date added is the day a role first landed here.</p>
-    <p>Watching ${escapeHtml(profile.targetRoles.join(", "))}. Prefer ${escapeHtml(profile.preferences.workplace)} in ${escapeHtml(profile.preferences.location)}.</p>
     ${input.notice ? `<p>${escapeHtml(input.notice)}</p>` : ""}
     <form class="filters" method="get" action="/">
       <input type="hidden" name="refresh" value="0">
@@ -208,15 +246,65 @@ function renderPage(input: {
       <button type="submit">Filter</button>
       <a class="link" href="/">Refresh board</a>
     </form>
-    <p class="counts">${input.jobs.length} shown. ${waiting} waiting. ${applied} applied.</p>
+    <p class="counts">${input.shortlist.length} on the shortlist. ${input.jobs.length} more in the feed. ${waiting} waiting. ${applied} applied.</p>
+    <section>
+      <h2>Shortlist</h2>
+      ${
+        input.shortlist.length === 0
+          ? "<p>No recommendations yet. Assign Job Discovery a review in Paperclip, then refresh this page.</p>"
+          : input.shortlist.map((item) => renderShortlistItem(item, input)).join("")
+      }
+    </section>
+    <section>
+      <h2>Feed</h2>
     ${
       groups.length === 0
-        ? "<p>No roles match these filters. Refresh the board, or pick another date added.</p>"
+        ? "<p>No other roles match these filters. Refresh the board, or pick another date added.</p>"
         : groups.map((group) => renderGroup(group.name, group.jobs, input)).join("")
     }
+    </section>
   </main>
 </body>
 </html>`;
+}
+
+function renderShortlistItem(
+  item: ShortlistItem,
+  filters: { addedOn: string; status: JobStatusFilter; role: string },
+): string {
+  const recommendation = item.recommendation;
+  const job = item.job;
+  const applied = job?.appliedAt != null;
+  const hidden = hiddenFilters(filters);
+  const actions = job
+    ? `<div class="actions">
+          <form method="post" action="/jobs/${job.id}">
+            <input type="hidden" name="applied" value="${applied ? "no" : "yes"}">
+            ${hidden}
+            <button class="${applied ? "secondary" : ""}" type="submit">${applied ? "Mark waiting" : "Mark applied"}</button>
+          </form>
+          <form method="post" action="/jobs/${job.id}/delete">
+            ${hidden}
+            <button class="secondary" type="submit">Delete</button>
+          </form>
+        </div>`
+    : "";
+  return `<article class="${applied ? "applied" : ""}">
+        <div class="row">
+          <div>
+            <h3>${escapeHtml(recommendation.title)}</h3>
+            <p class="meta">${escapeHtml(recommendation.company)} · ${escapeHtml(recommendation.location || "Location not listed")} · ${escapeHtml(sourceLabel(recommendation.source))}</p>
+          </div>
+          <a href="${escapeHtml(recommendation.postingUrl)}">Open posting</a>
+        </div>
+        <ul class="notes">
+          ${recommendation.reportedPay ? `<li>Pay ${escapeHtml(recommendation.reportedPay)}.</li>` : ""}
+          <li>Fit: ${escapeHtml(recommendation.fit)}</li>
+          <li>Gap: ${escapeHtml(recommendation.gaps)}</li>
+          ${applied ? `<li>Applied ${escapeHtml(job!.appliedAt!.slice(0, 10))}.</li>` : ""}
+        </ul>
+        ${actions}
+      </article>`;
 }
 
 function renderGroup(

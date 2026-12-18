@@ -1,7 +1,6 @@
 import * as z from "zod";
 import { fetchDiscoveryJobs, type BoardFetcher } from "./discoverJobs.js";
-import { formatReportedPay, jobsPostedSince, matchesWorkplace } from "./jobDashboard.js";
-import { matchTitleFamily } from "./titleFamilies.js";
+import { formatReportedPay, isDiscoverable, jobsPostedSince } from "./jobDashboard.js";
 
 const nonEmptyString = z.string().min(1);
 
@@ -115,8 +114,7 @@ export async function searchJobs(
   return jobsPostedSince(jobs, now)
     .filter(
       (job) =>
-        matchTitleFamily(job.title) !== null &&
-        matchesWorkplace(job.title, job.location) &&
+        isDiscoverable(job.title, job.location) &&
         titleMatches(job.title, titleTerms),
     )
     .slice(0, parsedQuery.data.limit)

@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, describe, it } from "node:test";
 import { CandidateProfileError, getCandidateProfile } from "./getCandidateProfile.ts";
 import { saveJob } from "./saveJob.ts";
+import { listRecommendations } from "../dist/recommendations.js";
 import { JobSearchError, searchJobs } from "../dist/searchJobs.js";
 import { JOBICY_URLS, REMOTIVE_URL } from "../dist/discoverJobs.js";
 
@@ -162,6 +163,9 @@ describe("searchJobs", () => {
               }),
               jobicy({ id: "sales", jobTitle: "Sales Engineer" }),
               jobicy({ id: "brazil", jobGeo: "Brazil", jobTitle: "Product Engineer" }),
+              jobicy({ id: "poland", jobGeo: "Poland", jobTitle: "Senior Software Engineer (Poland, Remote, B2B)" }),
+              jobicy({ id: "intern", jobTitle: "Software Engineering Internship" }),
+              jobicy({ id: "designer", jobTitle: "Forward Deployed Product Designer" }),
             ],
           });
         }
@@ -284,5 +288,46 @@ describe("saveJob", () => {
     assert.equal(rows[0]?.job_key, platform.key);
     assert.equal(rows[1]?.job_key, growth.key);
     assert.equal(rows[0]?.fit, "Built a scheduling app in TypeScript");
+  });
+
+  it("lists current-board recommendations and leaves older sources out", () => {
+    const listedPath = join(directory, "listed.sqlite");
+    saveJob(
+      {
+        listing: {
+          source: "jobicy",
+          key: "jobicy:listed-role",
+          company: "Northwind",
+          title: "Product Engineer",
+          postingUrl: "https://jobs.example/listed-role",
+          reportedPay: { summary: "USD 180k–220k / yr", components: [] },
+        },
+        fit: "Built a scheduling app in TypeScript",
+        gaps: "The posting does not list a salary",
+      },
+      listedPath,
+    );
+    saveJob(
+      {
+        listing: {
+          source: "ashby",
+          key: "ashby:older-role",
+          company: "Ashby",
+          title: "Product Engineer",
+          postingUrl: "https://jobs.example/ashby/older-role",
+        },
+        fit: "Earlier board",
+        gaps: "Not part of the current shortlist",
+      },
+      listedPath,
+    );
+
+    const listed = listRecommendations(listedPath);
+    assert.deepEqual(
+      listed.map((item) => item.jobKey),
+      ["jobicy:listed-role"],
+    );
+    assert.equal(listed[0]?.fit, "Built a scheduling app in TypeScript");
+    assert.equal(listed[0]?.reportedPay, "USD 180k–220k / yr");
   });
 });

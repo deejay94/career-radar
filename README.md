@@ -1,14 +1,14 @@
 # Career Radar
 
-Career Radar is a local job-discovery app. It collects recent openings, keeps a shortlist you can review, and gives a Paperclip agent a small set of tools for reading a profile, searching one employer board, and saving recommendations.
+Career Radar is a local job-discovery app. It collects recent openings from Jobicy and Remotive, and a Paperclip agent reviews those openings against a profile. The homepage shows the agent's shortlist and the rest of the matching feed.
 
-The homepage is for you. The Paperclip agent is for a reviewed search of one company's openings. Neither path applies to jobs or contacts employers.
+Neither path applies to jobs or contacts employers.
 
 ## What it does
 
-The homepage at [http://127.0.0.1:8787](http://127.0.0.1:8787) reads Jobicy's public remote-jobs API and adds roles posted in the last 48 hours.
+The homepage at [http://127.0.0.1:8787](http://127.0.0.1:8787) has two sections. **Shortlist** shows the roles Job Discovery saved, with the fit and the gap. **Feed** shows the other matching roles posted in the last 48 hours.
 
-A role is kept when the title or location says remote, Washington, DC, or the United States, and the title matches one of these families:
+A role is kept when it is remote or in the United States, including Washington, DC, and the title matches one of these families. Internships, designer titles, and roles whose location is only outside the United States are left out. A listed salary under the preferred minimum stays on the page so you can still assess the role.
 
 | Family | Titles it also matches |
 | --- | --- |
@@ -19,9 +19,9 @@ A role is kept when the title or location says remote, Washington, DC, or the Un
 | Developer Advocate | Developer relations, technical evangelist, developer evangelist, technology evangelist, cloud advocate, platform evangelist, API evangelist, DevRel |
 | Technical Sales Engineer | Technical sales engineer |
 
-Each card shows the company, location, posting link, posted time, and salary when Jobicy provides one. You can mark a role applied, delete it, and filter by role, the day it was added, and whether it is waiting or applied. A deleted role stays hidden if the board is refreshed.
+Each card shows the company, location, posting link, and salary when the board provides one. Feed cards also show the posted time. You can mark a role applied, delete it, and filter by role, the day it was added, and whether it is waiting or applied. A deleted role stays hidden if the board is refreshed.
 
-The Paperclip side is a separate review. The Job Discovery agent reads the fictional profile, searches Jobicy and Remotive, and saves recommendations with a fit and a gap. The completed company, agent, and task are in [`paperclip/`](paperclip/).
+Job Discovery reads the fictional profile, searches the same boards with the same keep rules, and saves recommendations. The homepage reads those saves. The company, agent, and task export are in [`paperclip/`](paperclip/).
 
 ## Architecture
 
@@ -30,6 +30,7 @@ flowchart LR
   You --> Homepage
   Homepage --> Jobicy["Jobicy public API"]
   Homepage --> JobsDB["data/jobs.sqlite"]
+  Homepage --> RecsDB["data/recommendations.sqlite"]
 
   You --> Paperclip
   Paperclip --> JobDiscovery["Job Discovery agent"]
@@ -37,10 +38,10 @@ flowchart LR
   Cursor --> MCP["Career Radar MCP server"]
   MCP --> Profile["profile.example.json"]
   MCP --> Boards["Jobicy and Remotive"]
-  MCP --> RecsDB["data/recommendations.sqlite"]
+  MCP --> RecsDB
 ```
 
-The homepage and the agent do not share a database. The homepage stores the roles you review. The agent stores the recommendations it saves from Jobicy and Remotive.
+The homepage stores the roles you review in `data/jobs.sqlite`. Job Discovery stores its recommendations in `data/recommendations.sqlite`. The homepage reads both, so the shortlist and the feed are one review screen.
 
 Both boards are public APIs. Career Radar does not crawl LinkedIn or other job boards.
 
@@ -68,7 +69,7 @@ The exported company has one agent, **Job Discovery**. Its standing instructions
 - Report the shortlist on the assigned task.
 - Do not apply or contact employers.
 
-The sample task is [`paperclip/tasks/car-1/TASK.md`](paperclip/tasks/car-1/TASK.md): review the configured employer's live openings and recommend up to three roles.
+The sample task is [`paperclip/tasks/car-1/TASK.md`](paperclip/tasks/car-1/TASK.md): review recent openings from the multi-company boards and recommend up to three roles.
 
 Paperclip assigns the task and launches the Cursor agent. That agent is the MCP client. Career Radar does the profile read, the board search, and the save. Paperclip records the task and the run.
 
@@ -123,7 +124,7 @@ The import recreates the company, the Job Discovery agent, and the sample task. 
 
 ## Data that stays local
 
-Git keeps the fictional profile, the example board, and the Paperclip export. It does not keep:
+Git keeps the fictional profile and the Paperclip export. It does not keep:
 
 - `data/jobs.sqlite` and `data/recommendations.sqlite`
 - a real `profile.json`
@@ -137,7 +138,8 @@ Git keeps the fictional profile, the example board, and the Paperclip export. It
 | Path | Role |
 | --- | --- |
 | `src/web.ts` | Homepage server |
-| `src/discoverJobs.ts` | Jobicy fetch and parse |
+| `src/discoverJobs.ts` | Jobicy and Remotive fetch and parse |
+| `src/recommendations.ts` | Shortlist reader for the homepage |
 | `src/jobDashboard.ts` | Homepage storage, filters, applied, and delete |
 | `src/titleFamilies.ts` | Title matching |
 | `src/server.ts` | MCP server |
