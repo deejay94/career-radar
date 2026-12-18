@@ -1,12 +1,14 @@
 # Career Radar
 
-Career Radar is a local job-discovery app. It collects recent openings from Jobicy and Remotive, and a Paperclip agent reviews those openings against a profile. The homepage shows the agent's shortlist and the rest of the matching feed.
+Career Radar is a job-discovery app. It collects recent openings from Jobicy and Remotive, and a Paperclip agent reviews those openings against a profile. The homepage shows the agent's shortlist and the rest of the matching feed.
+
+Demo: [https://career-radar-production-5604772e.up.railway.app/](https://career-radar-production-5604772e.up.railway.app/)
 
 Neither path applies to jobs or contacts employers.
 
 ## What it does
 
-The homepage at [http://127.0.0.1:8787](http://127.0.0.1:8787) has two sections. **Shortlist** shows the roles Job Discovery saved, with the fit and the gap. **Feed** shows the other matching roles posted in the last 48 hours.
+The homepage at [https://career-radar-production-5604772e.up.railway.app/](https://career-radar-production-5604772e.up.railway.app/) has two sections. **Shortlist** shows the roles Job Discovery saved, with the fit and the gap. **Feed** shows the other matching roles posted in the last 48 hours.
 
 A role is kept when it is remote or in the United States, including Washington, DC, and the title matches one of these families. Internships, designer titles, and roles whose location is only outside the United States are left out. A listed salary under the preferred minimum stays on the page so you can still assess the role.
 
