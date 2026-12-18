@@ -1,15 +1,10 @@
 import { mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import * as z from "zod";
+import { dataFile } from "./dataPath.js";
 
-const defaultDatabasePath = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "data",
-  "recommendations.sqlite",
-);
+const defaultDatabasePath = dataFile("recommendations.sqlite");
 
 const nonEmptyString = z.string().min(1);
 

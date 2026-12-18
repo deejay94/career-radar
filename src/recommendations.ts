@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
+import { dataFile } from "./dataPath.js";
 
 export type Recommendation = {
   id: number;
@@ -16,12 +15,7 @@ export type Recommendation = {
   gaps: string;
 };
 
-const defaultDatabasePath = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "data",
-  "recommendations.sqlite",
-);
+const defaultDatabasePath = dataFile("recommendations.sqlite");
 
 const currentSources = new Set(["jobicy", "remotive"]);
 

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { dataFile } from "./dataPath.js";
 import { matchTitleFamily } from "./titleFamilies.js";
 
 export const POSTING_WINDOW_HOURS = 48;
@@ -41,12 +41,7 @@ export type StoredJob = {
 
 export type JobStatusFilter = "all" | "waiting" | "applied";
 
-const defaultDatabasePath = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "data",
-  "jobs.sqlite",
-);
+const defaultDatabasePath = dataFile("jobs.sqlite");
 
 export function matchesWorkplace(title: string, location: string): boolean {
   const place = location.trim();
@@ -318,6 +313,10 @@ export class JobDashboard {
     } finally {
       /* Connection stays open. */
     }
+  }
+
+  resetReviewState(): void {
+    this.db.prepare("UPDATE dashboard_jobs SET applied_at = NULL, dismissed_at = NULL").run();
   }
 
   findByKey(jobKey: string): (StoredJob & { dismissed: boolean }) | null {

@@ -163,6 +163,19 @@ describe("job dashboard", () => {
     assert.equal(below.list()[0]?.gap, "Reported pay is below the 150000 minimum.");
   });
 
+  it("clears applied and deleted marks on reset", () => {
+    const dashboard = new JobDashboard(":memory:");
+    dashboard.addRecent([job()], [], "United States", now);
+    const saved = dashboard.list()[0];
+    dashboard.setApplied(saved!.id, true, now);
+    dashboard.remove(saved!.id, now);
+    assert.equal(dashboard.list().length, 0);
+
+    dashboard.resetReviewState();
+    assert.equal(dashboard.list().length, 1);
+    assert.equal(dashboard.list()[0]?.appliedAt, null);
+  });
+
   it("reads the engineer, advocate, devrel, and Remotive feeds", async () => {
     const seen: string[] = [];
     const fetcher = async (url: string | URL | Request) => {

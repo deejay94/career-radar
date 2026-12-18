@@ -3,13 +3,27 @@ import { JobDashboard, POSTING_WINDOW_HOURS, type JobStatusFilter, type StoredJo
 import { refreshDashboard } from "./discoverJobs.js";
 import { listRecommendations, type Recommendation } from "./recommendations.js";
 import { matchTitleFamily, titleFamilies } from "./titleFamilies.js";
+import { seedRecommendations } from "./seedRecommendations.js";
 
 const port = Number(process.env.PORT ?? 8787);
+const host = process.env.HOST?.trim() || (process.env.RAILWAY_ENVIRONMENT ? "0.0.0.0" : "127.0.0.1");
+seedRecommendations();
 const dashboard = new JobDashboard();
 
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
+    if (request.method === "GET" && url.pathname === "/health") {
+      response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+      response.end("ok");
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/reset") {
+      dashboard.resetReviewState();
+      response.writeHead(303, { location: "/" });
+      response.end();
+      return;
+    }
     const removed = url.pathname.match(/^\/jobs\/(\d+)\/delete$/);
     if (request.method === "POST" && removed) {
       await handleDelete(Number(removed[1]), request, response);
@@ -33,8 +47,8 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(`Career Radar dashboard at http://127.0.0.1:${port}`);
+server.listen(port, host, () => {
+  console.log(`Career Radar dashboard at http://${host}:${port}`);
 });
 
 async function handleHome(url: URL, response: ServerResponse): Promise<void> {
@@ -188,13 +202,16 @@ function renderPage(input: {
     h1 { font-size: 2rem; margin: 0 0 8px; letter-spacing: -0.03em; }
     h2 { font-size: 1.15rem; margin: 28px 0 10px; }
     p, li { color: var(--muted); }
-    form.filters, article { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
-    form.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 14px; }
+    .toolbar, article { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 14px; }
+    form.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; flex: 1; }
+    form.reset { margin-left: auto; }
     label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); }
     select, button { font: inherit; color: var(--ink); }
     select { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
     button, .link { border: 0; background: var(--accent); color: white; border-radius: 999px; padding: 8px 14px; text-decoration: none; }
     button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+    button.reset { font-size: 0.75rem; padding: 3px 8px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     article { padding: 16px 16px 12px; margin: 0 0 12px; }
     article h3 { margin: 0 0 4px; font-size: 1.15rem; }
@@ -209,6 +226,7 @@ function renderPage(input: {
   <main>
     <h1>Career Radar</h1>
     ${input.notice ? `<p>${escapeHtml(input.notice)}</p>` : ""}
+    <div class="toolbar">
     <form class="filters" method="get" action="/">
       <input type="hidden" name="refresh" value="0">
       <label>Role
@@ -246,6 +264,10 @@ function renderPage(input: {
       <button type="submit">Filter</button>
       <a class="link" href="/">Refresh board</a>
     </form>
+    <form class="reset" method="post" action="/reset">
+      <button class="secondary reset" type="submit">Reset demo</button>
+    </form>
+    </div>
     <p class="counts">${input.shortlist.length} on the shortlist. ${input.jobs.length} more in the feed. ${waiting} waiting. ${applied} applied.</p>
     <section>
       <h2>Shortlist</h2>

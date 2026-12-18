@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, describe, it } from "node:test";
 import { CandidateProfileError, getCandidateProfile } from "./getCandidateProfile.ts";
-import { saveJob } from "./saveJob.ts";
+import { saveJob } from "../dist/saveJob.js";
 import { listRecommendations } from "../dist/recommendations.js";
 import { JobSearchError, searchJobs } from "../dist/searchJobs.js";
 import { JOBICY_URLS, REMOTIVE_URL } from "../dist/discoverJobs.js";

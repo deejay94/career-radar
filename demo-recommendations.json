@@ -1,0 +1,16 @@
+[
+  {
+    "source": "jobicy",
+    "key": "jobicy:169772",
+    "company": "Civis Analytics",
+    "title": "Software Engineer (Contract)",
+    "location": "USA",
+    "postingUrl": "https://jobicy.com/jobs/169772-software-engineer-contract",
+    "reportedPay": {
+      "summary": "USD 90k / yr",
+      "components": []
+    },
+    "fit": "Required: 1-2 years professional software engineering and React UI development. DJ built a professional TypeScript/React room-booking app (2021-2024), about 3 years, which meets both. Preferred Python experience is partly supported by DJ's personal Python API-data scripts (2024). DC residency is on the eligible list, matching DJ's DC preference.",
+    "gaps": "Pay is USD 90k/yr, below DJ's 150k minimum, and it is a 6-month contract. Unverified required items: back-end web framework experience (Rails, Django or Node), SQL databases, and AI coding tools (Claude Code, Copilot). The posting says the term runs through December 31, 2026, which conflicts with a Dec 18, 2026 posting date, so the dates need confirming. It is also unclear whether DJ currently lives in an eligible state."
+  }
+]
