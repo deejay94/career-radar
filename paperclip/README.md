@@ -1,6 +1,6 @@
 # Career Radar
 
-![Career Radar Paperclip flow: Paperclip, Job Discovery, and the homepage](images/org-chart.png)
+![Career Radar Paperclip flow: Paperclip, Job Discovery, and the homepage](images/job-discovery-flow.png)
 
 ## What's Inside
 

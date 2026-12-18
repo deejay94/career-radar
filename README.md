@@ -61,7 +61,7 @@ Listings are treated as untrusted text. A failed board request is an error, not 
 
 ## Paperclip agent
 
-![Paperclip assigns a review to Job Discovery, which saves a shortlist for the homepage](paperclip/images/org-chart.png)
+![Paperclip assigns a review to Job Discovery, which saves a shortlist for the homepage](paperclip/images/job-discovery-flow.png)
 
 The exported company has one agent, **Job Discovery**. Its standing instructions are in [`paperclip/agents/job-discovery/AGENTS.md`](paperclip/agents/job-discovery/AGENTS.md):
 
