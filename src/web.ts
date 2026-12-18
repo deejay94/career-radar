@@ -234,9 +234,8 @@ function renderGroup(
           <a href="${escapeHtml(job.postingUrl)}">Open posting</a>
         </div>
         <ul class="notes">
-          <li>Posted ${escapeHtml(formatWhen(job.postedAt))}. Added ${escapeHtml(job.addedAt.slice(0, 10))}.</li>
+          <li>Posted ${escapeHtml(formatWhen(job.postedAt))}.</li>
           ${job.reportedPay ? `<li>Pay ${escapeHtml(job.reportedPay)}.</li>` : ""}
-          <li>${escapeHtml(job.evidence)}</li>
           ${job.gap ? `<li>${escapeHtml(job.gap)}</li>` : ""}
           ${applied ? `<li>Applied ${escapeHtml(job.appliedAt!.slice(0, 10))}.</li>` : ""}
         </ul>
