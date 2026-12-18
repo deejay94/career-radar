@@ -10,6 +10,10 @@ const jobicyJobSchema = z.object({
   jobGeo: z.string().optional().default(""),
   jobExcerpt: z.string().optional().default(""),
   pubDate: z.string().min(1),
+  salaryMin: z.union([z.number(), z.string(), z.null()]).optional(),
+  salaryMax: z.union([z.number(), z.string(), z.null()]).optional(),
+  salaryCurrency: z.string().nullable().optional(),
+  salaryPeriod: z.string().nullable().optional(),
 });
 
 const jobicyResponseSchema = z.object({
@@ -35,7 +39,21 @@ export function parseJobicyJobs(payload: unknown): IncomingJob[] {
     location: job.jobGeo,
     postedAt: job.pubDate,
     excerpt: job.jobExcerpt,
+    salaryMin: readSalary(job.salaryMin),
+    salaryMax: readSalary(job.salaryMax),
+    salaryCurrency: job.salaryCurrency,
+    salaryPeriod: job.salaryPeriod,
   }));
+}
+
+function readSalary(value: number | string | null | undefined): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  return null;
 }
 
 export async function refreshDashboard(
@@ -60,5 +78,11 @@ export async function refreshDashboard(
   }
   const profile = getCandidateProfile();
   const technologies = profile.evidence.flatMap((item) => item.technologies);
-  return dashboard.addRecent(jobs, technologies, profile.preferences.location, now);
+  return dashboard.addRecent(
+    jobs,
+    technologies,
+    profile.preferences.location,
+    now,
+    profile.preferences.minimumBasePay,
+  );
 }

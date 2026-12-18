@@ -15,6 +15,10 @@ export type IncomingJob = {
   location: string;
   postedAt: string;
   excerpt: string;
+  salaryMin?: number | null;
+  salaryMax?: number | null;
+  salaryCurrency?: string | null;
+  salaryPeriod?: string | null;
 };
 
 export type StoredJob = {
@@ -31,6 +35,7 @@ export type StoredJob = {
   appliedAt: string | null;
   evidence: string;
   gap: string;
+  reportedPay: string | null;
 };
 
 export type JobStatusFilter = "all" | "waiting" | "applied";
@@ -42,35 +47,104 @@ const defaultDatabasePath = join(
   "jobs.sqlite",
 );
 
-function matchesPreferredLocation(location: string, preferredLocation: string): boolean {
-  const value = location.toLowerCase();
-  const preferred = preferredLocation.toLowerCase();
-  if (value.includes("remote") || value.includes(preferred)) {
+export function matchesWorkplace(title: string, location: string): boolean {
+  const value = `${title} ${location}`.toLowerCase();
+  if (value.includes("remote")) {
     return true;
   }
-  return preferred === "united states" && /\b(usa|u\.s\.a?|us)\b/.test(value);
+  if (value.includes("district of columbia") || /washington,?\s*d\.?c\.?\b/.test(value)) {
+    return true;
+  }
+  if (value.includes("united states")) {
+    return true;
+  }
+  return /\b(usa|u\.s\.a?|us)\b/.test(value);
+}
+
+export function formatReportedPay(job: IncomingJob): string | null {
+  const minimum = finiteAmount(job.salaryMin);
+  const maximum = finiteAmount(job.salaryMax);
+  if (minimum === null && maximum === null) {
+    return null;
+  }
+  const range =
+    minimum !== null && maximum !== null && minimum !== maximum
+      ? `${compactAmount(minimum)}–${compactAmount(maximum)}`
+      : compactAmount((minimum ?? maximum) as number);
+  const currency = job.salaryCurrency?.trim() ?? "";
+  const period = payPeriod(job.salaryPeriod);
+  return [currency, range, period].filter((part) => part.length > 0).join(" ");
+}
+
+function finiteAmount(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function compactAmount(amount: number): string {
+  if (Math.abs(amount) < 1000) {
+    return String(Math.round(amount));
+  }
+  const thousands = Math.round((amount / 1000) * 10) / 10;
+  return `${Number.isInteger(thousands) ? String(thousands) : thousands.toFixed(1)}k`;
+}
+
+function payPeriod(period: string | null | undefined): string {
+  const value = period?.trim().toLowerCase() ?? "";
+  if (value === "yearly" || value === "year" || value === "annual") {
+    return "/ yr";
+  }
+  if (value === "monthly" || value === "month") {
+    return "/ mo";
+  }
+  if (value === "hourly" || value === "hour") {
+    return "/ hr";
+  }
+  if (value === "weekly" || value === "week") {
+    return "/ wk";
+  }
+  return value.length > 0 ? `/ ${value}` : "";
 }
 
 export function assessJob(
   job: IncomingJob,
   technologies: readonly string[],
-  preferredLocation: string,
-): { evidence: string; gap: string } {
+  minimumBasePay?: number,
+): { evidence: string; gap: string; reportedPay: string | null } {
   const haystack = `${job.title} ${job.excerpt}`.toLowerCase();
   const found = technologies.filter((technology) => haystack.includes(technology.toLowerCase()));
   const evidence =
     found.length > 0
       ? `Mentions ${found.join(", ")} from the sample profile.`
       : "No TypeScript, React, or Python mention in the title or excerpt.";
-  const location = job.location.trim();
-  const locationGap =
-    location.length === 0
-      ? "Location was not listed."
-      : matchesPreferredLocation(location, preferredLocation)
-        ? ""
-        : `Location is ${location}; preference is ${preferredLocation}.`;
-  const gap = ["Reported pay was not on the listing.", locationGap].filter(Boolean).join(" ");
-  return { evidence, gap };
+  const reportedPay = formatReportedPay(job);
+  return { evidence, gap: payGap(job, reportedPay, minimumBasePay), reportedPay };
+}
+
+function payGap(job: IncomingJob, reportedPay: string | null, minimumBasePay?: number): string {
+  if (!reportedPay) {
+    return "Reported pay was not on the listing.";
+  }
+  if (minimumBasePay === undefined) {
+    return "";
+  }
+  const currency = job.salaryCurrency?.trim().toUpperCase() ?? "";
+  const period = job.salaryPeriod?.trim().toLowerCase() ?? "";
+  const annualUsd = currency === "USD" && (period === "yearly" || period === "year" || period === "annual");
+  if (!annualUsd) {
+    return "";
+  }
+  const floor = finiteAmount(job.salaryMin) ?? finiteAmount(job.salaryMax);
+  const ceiling = finiteAmount(job.salaryMax) ?? finiteAmount(job.salaryMin);
+  if (floor === null || ceiling === null) {
+    return "";
+  }
+  if (ceiling < minimumBasePay) {
+    return `Reported pay is below the ${minimumBasePay} minimum.`;
+  }
+  if (floor < minimumBasePay) {
+    return `The listed range starts below the ${minimumBasePay} minimum.`;
+  }
+  return "";
 }
 
 export function jobsPostedSince(jobs: readonly IncomingJob[], now: Date): IncomingJob[] {
@@ -94,14 +168,15 @@ export class JobDashboard {
     technologies: readonly string[],
     preferredLocation: string,
     now = new Date(),
+    minimumBasePay?: number,
   ): { added: number; alreadyTracked: number } {
     const db = this.db;
     try {
       const insert = db.prepare(`
         INSERT INTO dashboard_jobs (
           job_key, source, company, title, location, posting_url, title_family,
-          posted_at, added_at, applied_at, evidence, gap
-        ) VALUES (?, 'jobicy', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+          posted_at, added_at, applied_at, evidence, gap, reported_pay
+        ) VALUES (?, 'jobicy', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
         ON CONFLICT(job_key) DO UPDATE SET
           company = excluded.company,
           title = excluded.title,
@@ -110,19 +185,25 @@ export class JobDashboard {
           title_family = excluded.title_family,
           posted_at = excluded.posted_at,
           evidence = excluded.evidence,
-          gap = excluded.gap
+          gap = excluded.gap,
+          reported_pay = excluded.reported_pay
       `);
       let added = 0;
       let alreadyTracked = 0;
       const addedAt = now.toISOString();
       for (const job of jobsPostedSince(jobs, now)) {
         const titleFamily = matchTitleFamily(job.title);
-        if (!titleFamily) {
+        if (!titleFamily || !matchesWorkplace(job.title, job.location)) {
           continue;
         }
-        const notes = assessJob(job, technologies, preferredLocation);
+        const notes = assessJob(job, technologies, minimumBasePay);
         const jobKey = `jobicy:${job.id}`;
-        const existed = db.prepare("SELECT id FROM dashboard_jobs WHERE job_key = ?").get(jobKey);
+        const existed = db
+          .prepare("SELECT id, dismissed_at FROM dashboard_jobs WHERE job_key = ?")
+          .get(jobKey) as { id: number; dismissed_at: string | null } | undefined;
+        if (existed?.dismissed_at) {
+          continue;
+        }
         const result = insert.run(
           jobKey,
           job.company,
@@ -134,6 +215,7 @@ export class JobDashboard {
           addedAt,
           notes.evidence,
           notes.gap,
+          notes.reportedPay,
         );
         if (existed) {
           alreadyTracked += 1;
@@ -147,26 +229,36 @@ export class JobDashboard {
     }
   }
 
-  list(addedOn?: string, status: JobStatusFilter = "all"): StoredJob[] {
+  list(addedOn?: string, status: JobStatusFilter = "all", role?: string): StoredJob[] {
     const db = this.db;
     try {
       const rows = db
         .prepare(
           `
           SELECT id, job_key, source, company, title, location, posting_url, title_family,
-                 posted_at, added_at, applied_at, evidence, gap
+                 posted_at, added_at, applied_at, evidence, gap, reported_pay
           FROM dashboard_jobs
-          WHERE (? IS NULL OR substr(added_at, 1, 10) = ?)
+          WHERE dismissed_at IS NULL
+            AND (? IS NULL OR substr(added_at, 1, 10) = ?)
             AND (
               ? = 'all'
               OR (? = 'waiting' AND applied_at IS NULL)
               OR (? = 'applied' AND applied_at IS NOT NULL)
             )
+            AND (? IS NULL OR title_family = ?)
           ORDER BY title_family, added_at DESC, id DESC
         `,
         )
-        .all(addedOn ?? null, addedOn ?? null, status, status, status) as DashboardRow[];
-      return rows.map(toStoredJob);
+        .all(
+          addedOn ?? null,
+          addedOn ?? null,
+          status,
+          status,
+          status,
+          role ?? null,
+          role ?? null,
+        ) as DashboardRow[];
+      return rows.map(toStoredJob).filter((job) => matchesWorkplace(job.title, job.location));
     } finally {
       /* Connection stays open. */
     }
@@ -177,12 +269,17 @@ export class JobDashboard {
     try {
       const rows = db
         .prepare(
-          `SELECT DISTINCT substr(added_at, 1, 10) AS added_on
+          `SELECT title, location, substr(added_at, 1, 10) AS added_on
            FROM dashboard_jobs
+           WHERE dismissed_at IS NULL
            ORDER BY added_on DESC`,
         )
-        .all() as { added_on: string }[];
-      return rows.map((row) => row.added_on);
+        .all() as { title: string; location: string; added_on: string }[];
+      return [
+        ...new Set(
+          rows.filter((row) => matchesWorkplace(row.title, row.location)).map((row) => row.added_on),
+        ),
+      ];
     } finally {
       /* Connection stays open. */
     }
@@ -204,11 +301,27 @@ export class JobDashboard {
       const row = db
         .prepare(
           `SELECT id, job_key, source, company, title, location, posting_url, title_family,
-                  posted_at, added_at, applied_at, evidence, gap
+                  posted_at, added_at, applied_at, evidence, gap, reported_pay
            FROM dashboard_jobs WHERE id = ?`,
         )
         .get(id) as DashboardRow | undefined;
       return row ? toStoredJob(row) : null;
+    } finally {
+      /* Connection stays open. */
+    }
+  }
+
+  remove(id: number, now = new Date()): boolean {
+    const db = this.db;
+    try {
+      const result = db
+        .prepare(
+          `UPDATE dashboard_jobs
+           SET dismissed_at = ?
+           WHERE id = ? AND dismissed_at IS NULL`,
+        )
+        .run(now.toISOString(), id);
+      return Number(result.changes) === 1;
     } finally {
       /* Connection stays open. */
     }
@@ -229,6 +342,7 @@ type DashboardRow = {
   applied_at: string | null;
   evidence: string;
   gap: string;
+  reported_pay: string | null;
 };
 
 function toStoredJob(row: DashboardRow): StoredJob {
@@ -246,6 +360,7 @@ function toStoredJob(row: DashboardRow): StoredJob {
     appliedAt: row.applied_at,
     evidence: row.evidence,
     gap: row.gap,
+    reportedPay: row.reported_pay,
   };
 }
 
@@ -279,8 +394,17 @@ function ensureTable(db: DatabaseSync): void {
       posted_at TEXT NOT NULL,
       added_at TEXT NOT NULL,
       applied_at TEXT,
+      dismissed_at TEXT,
       evidence TEXT NOT NULL,
-      gap TEXT NOT NULL
+      gap TEXT NOT NULL,
+      reported_pay TEXT
     )
   `);
+  const columns = db.prepare("PRAGMA table_info(dashboard_jobs)").all() as { name: string }[];
+  if (!columns.some((column) => column.name === "dismissed_at")) {
+    db.exec("ALTER TABLE dashboard_jobs ADD COLUMN dismissed_at TEXT");
+  }
+  if (!columns.some((column) => column.name === "reported_pay")) {
+    db.exec("ALTER TABLE dashboard_jobs ADD COLUMN reported_pay TEXT");
+  }
 }

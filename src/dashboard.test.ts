@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { refreshDashboard, JOBICY_URLS } from "../dist/discoverJobs.js";
-import { JobDashboard, type IncomingJob } from "../dist/jobDashboard.js";
+import { JobDashboard, formatReportedPay, type IncomingJob } from "../dist/jobDashboard.js";
 import { matchTitleFamily } from "./titleFamilies.ts";
 
 const now = new Date("2026-12-17T20:00:00.000Z");
@@ -24,7 +24,21 @@ describe("title families", () => {
     assert.equal(matchTitleFamily("Technical Evangelist, Platform"), "Developer Advocate");
   });
 
-  it("leaves sales engineer unmatched", () => {
+  it("treats developer relations and cloud advocate as developer advocate", () => {
+    assert.equal(matchTitleFamily("Developer Relations Engineer"), "Developer Advocate");
+    assert.equal(matchTitleFamily("Cloud Advocate"), "Developer Advocate");
+    assert.equal(matchTitleFamily("Technology Evangelist"), "Developer Advocate");
+  });
+
+  it("treats field and customer titles as forward deployed engineer", () => {
+    assert.equal(matchTitleFamily("Forward Deployed Software Engineer"), "Forward Deployed Engineer");
+    assert.equal(matchTitleFamily("Field Software Engineer"), "Forward Deployed Engineer");
+    assert.equal(matchTitleFamily("Customer Engineer"), "Forward Deployed Engineer");
+    assert.equal(matchTitleFamily("Deployment Strategist"), "Forward Deployed Engineer");
+  });
+
+  it("matches technical sales engineer and leaves sales engineer unmatched", () => {
+    assert.equal(matchTitleFamily("Senior Technical Sales Engineer"), "Technical Sales Engineer");
     assert.equal(matchTitleFamily("Senior Sales Engineer"), null);
   });
 });
@@ -73,6 +87,76 @@ describe("job dashboard", () => {
     );
     assert.deepEqual(result, { added: 1, alreadyTracked: 0 });
     assert.equal(dashboard.list()[0]?.titleFamily, "Developer Advocate");
+  });
+
+  it("filters by role and keeps a deleted role hidden after another refresh", () => {
+    const dashboard = new JobDashboard(":memory:");
+    dashboard.addRecent(
+      [
+        job({ id: "se", title: "Senior Software Engineer" }),
+        job({ id: "pe", title: "Product Engineer" }),
+      ],
+      [],
+      "United States",
+      now,
+    );
+
+    assert.equal(dashboard.list(undefined, "all", "Product Engineer").length, 1);
+    assert.equal(dashboard.list(undefined, "all", "Developer Advocate").length, 0);
+
+    const product = dashboard.list(undefined, "all", "Product Engineer")[0];
+    assert.equal(dashboard.remove(product!.id, now), true);
+    assert.equal(dashboard.list().length, 1);
+
+    const again = dashboard.addRecent(
+      [job({ id: "pe", title: "Product Engineer" })],
+      [],
+      "United States",
+      new Date("2026-12-17T21:00:00.000Z"),
+    );
+    assert.deepEqual(again, { added: 0, alreadyTracked: 0 });
+    assert.equal(
+      dashboard.list().some((item) => item.titleFamily === "Product Engineer"),
+      false,
+    );
+  });
+
+  it("keeps remote, Washington DC, and United States roles, and records the listed salary", () => {
+    const dashboard = new JobDashboard(":memory:");
+    const result = dashboard.addRecent(
+      [
+        job({ id: "brazil", title: "Product Engineer", location: "Brazil", salaryMin: 115000, salaryMax: 185000, salaryCurrency: "USD", salaryPeriod: "yearly" }),
+        job({ id: "poland", title: "Senior Software Engineer (Poland, Remote, B2B)", location: "Poland" }),
+        job({ id: "dc", title: "Software Engineer", location: "Washington, DC" }),
+        job({ id: "usa", title: "Staff Software Engineer", location: "USA", salaryMin: 180000, salaryMax: 220000, salaryCurrency: "USD", salaryPeriod: "yearly" }),
+      ],
+      [],
+      "United States",
+      now,
+      150000,
+    );
+
+    assert.deepEqual(result, { added: 3, alreadyTracked: 0 });
+    const titles = dashboard.list().map((item) => item.location);
+    assert.deepEqual(titles.sort(), ["Poland", "USA", "Washington, DC"]);
+    const usa = dashboard.list().find((item) => item.location === "USA");
+    assert.equal(usa?.reportedPay, "USD 180k–220k / yr");
+    assert.equal(usa?.gap.includes("not on the listing"), false);
+    assert.equal(
+      formatReportedPay(
+        job({ salaryMin: 115000, salaryMax: 185000, salaryCurrency: "USD", salaryPeriod: "yearly" }),
+      ),
+      "USD 115k–185k / yr",
+    );
+    const below = new JobDashboard(":memory:");
+    below.addRecent(
+      [job({ location: "United States", salaryMin: 80000, salaryMax: 90000, salaryCurrency: "USD", salaryPeriod: "yearly" })],
+      [],
+      "United States",
+      now,
+      150000,
+    );
+    assert.equal(below.list()[0]?.gap, "Reported pay is below the 150000 minimum.");
   });
 
   it("reads the engineer, advocate, and devrel feeds", async () => {

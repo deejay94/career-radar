@@ -10,8 +10,14 @@ const dashboard = new JobDashboard();
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
-    if (request.method === "POST" && url.pathname.startsWith("/jobs/")) {
-      await handleApplied(url, request, response);
+    const removed = url.pathname.match(/^\/jobs\/(\d+)\/delete$/);
+    if (request.method === "POST" && removed) {
+      await handleDelete(Number(removed[1]), request, response);
+      return;
+    }
+    const applied = url.pathname.match(/^\/jobs\/(\d+)$/);
+    if (request.method === "POST" && applied) {
+      await handleApplied(Number(applied[1]), request, response);
       return;
     }
     if (request.method === "GET" && url.pathname === "/") {
@@ -43,13 +49,13 @@ async function handleHome(url: URL, response: ServerResponse): Promise<void> {
   }
   const addedOn = url.searchParams.get("added") || "";
   const status = parseStatus(url.searchParams.get("status"));
-  const jobs = dashboard.list(addedOn || undefined, status);
+  const role = parseRole(url.searchParams.get("role"));
+  const jobs = dashboard.list(addedOn || undefined, status, role);
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  response.end(renderPage({ notice, addedOn, status, jobs, dates: dashboard.addedDates() }));
+  response.end(renderPage({ notice, addedOn, status, role: role ?? "", jobs, dates: dashboard.addedDates() }));
 }
 
-async function handleApplied(url: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
-  const id = Number(url.pathname.slice("/jobs/".length));
+async function handleApplied(id: number, request: IncomingMessage, response: ServerResponse): Promise<void> {
   const form = new URLSearchParams(await readBody(request));
   if (!Number.isInteger(id) || id < 1) {
     response.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
@@ -57,14 +63,27 @@ async function handleApplied(url: URL, request: IncomingMessage, response: Serve
     return;
   }
   dashboard.setApplied(id, form.get("applied") === "yes");
-  const query = new URLSearchParams();
-  const added = form.get("added");
-  const status = form.get("status");
-  if (added) {
-    query.set("added", added);
+  redirectHome(form, response);
+}
+
+async function handleDelete(id: number, request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const form = new URLSearchParams(await readBody(request));
+  if (!Number.isInteger(id) || id < 1) {
+    response.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+    response.end("Unknown job.");
+    return;
   }
-  if (status) {
-    query.set("status", status);
+  dashboard.remove(id);
+  redirectHome(form, response);
+}
+
+function redirectHome(form: URLSearchParams, response: ServerResponse): void {
+  const query = new URLSearchParams();
+  for (const key of ["added", "status", "role"]) {
+    const value = form.get(key);
+    if (value) {
+      query.set(key, value);
+    }
   }
   query.set("refresh", "0");
   response.writeHead(303, { location: `/?${query.toString()}` });
@@ -76,6 +95,13 @@ function parseStatus(value: string | null): JobStatusFilter {
     return value;
   }
   return "all";
+}
+
+function parseRole(value: string | null): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+  return titleFamilies.some((family) => family.name === value) ? value : undefined;
 }
 
 function readBody(request: IncomingMessage): Promise<string> {
@@ -91,6 +117,7 @@ function renderPage(input: {
   notice: string;
   addedOn: string;
   status: JobStatusFilter;
+  role: string;
   jobs: StoredJob[];
   dates: string[];
 }): string {
@@ -125,6 +152,7 @@ function renderPage(input: {
     select { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
     button, .link { border: 0; background: var(--accent); color: white; border-radius: 999px; padding: 8px 14px; text-decoration: none; }
     button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     article { padding: 16px 16px 12px; margin: 0 0 12px; }
     article h3 { margin: 0 0 4px; font-size: 1.15rem; }
     .meta { margin: 0 0 8px; }
@@ -137,11 +165,22 @@ function renderPage(input: {
 <body>
   <main>
     <h1>Career Radar</h1>
-    <p class="lede">Roles from the last ${POSTING_WINDOW_HOURS} hours on Jobicy, grouped by the titles you are watching. Developer Advocate includes Technical Evangelist. Date added is the day a role first landed here.</p>
-    <p>Watching ${escapeHtml(profile.targetRoles.join(", "))}. Prefer ${escapeHtml(profile.preferences.location)}.</p>
+    <p class="lede">Roles from the last ${POSTING_WINDOW_HOURS} hours on Jobicy that say remote, Washington, DC, or the United States. Forward Deployed Engineer includes field, customer, and implementation titles. Developer Advocate includes evangelist and developer relations titles. Date added is the day a role first landed here.</p>
+    <p>Watching ${escapeHtml(profile.targetRoles.join(", "))}. Prefer ${escapeHtml(profile.preferences.workplace)} in ${escapeHtml(profile.preferences.location)}.</p>
     ${input.notice ? `<p>${escapeHtml(input.notice)}</p>` : ""}
     <form class="filters" method="get" action="/">
       <input type="hidden" name="refresh" value="0">
+      <label>Role
+        <select name="role">
+          <option value="">All roles</option>
+          ${titleFamilies
+            .map(
+              (family) =>
+                `<option value="${escapeHtml(family.name)}"${family.name === input.role ? " selected" : ""}>${escapeHtml(family.name)}</option>`,
+            )
+            .join("")}
+        </select>
+      </label>
       <label>Date added
         <select name="added">
           <option value="">All dates</option>
@@ -170,17 +209,22 @@ function renderPage(input: {
     ${
       groups.length === 0
         ? "<p>No roles match these filters. Refresh the board, or pick another date added.</p>"
-        : groups.map((group) => renderGroup(group.name, group.jobs, input.addedOn, input.status)).join("")
+        : groups.map((group) => renderGroup(group.name, group.jobs, input)).join("")
     }
   </main>
 </body>
 </html>`;
 }
 
-function renderGroup(name: string, jobs: StoredJob[], addedOn: string, status: JobStatusFilter): string {
+function renderGroup(
+  name: string,
+  jobs: StoredJob[],
+  filters: { addedOn: string; status: JobStatusFilter; role: string },
+): string {
   return `<section><h2>${escapeHtml(name)}</h2>${jobs
     .map((job) => {
       const applied = job.appliedAt !== null;
+      const hidden = hiddenFilters(filters);
       return `<article class="${applied ? "applied" : ""}">
         <div class="row">
           <div>
@@ -191,19 +235,31 @@ function renderGroup(name: string, jobs: StoredJob[], addedOn: string, status: J
         </div>
         <ul class="notes">
           <li>Posted ${escapeHtml(formatWhen(job.postedAt))}. Added ${escapeHtml(job.addedAt.slice(0, 10))}.</li>
+          ${job.reportedPay ? `<li>Pay ${escapeHtml(job.reportedPay)}.</li>` : ""}
           <li>${escapeHtml(job.evidence)}</li>
-          <li>${escapeHtml(job.gap)}</li>
+          ${job.gap ? `<li>${escapeHtml(job.gap)}</li>` : ""}
           ${applied ? `<li>Applied ${escapeHtml(job.appliedAt!.slice(0, 10))}.</li>` : ""}
         </ul>
-        <form method="post" action="/jobs/${job.id}">
-          <input type="hidden" name="applied" value="${applied ? "no" : "yes"}">
-          <input type="hidden" name="added" value="${escapeHtml(addedOn)}">
-          <input type="hidden" name="status" value="${escapeHtml(status)}">
-          <button class="${applied ? "secondary" : ""}" type="submit">${applied ? "Mark waiting" : "Mark applied"}</button>
-        </form>
+        <div class="actions">
+          <form method="post" action="/jobs/${job.id}">
+            <input type="hidden" name="applied" value="${applied ? "no" : "yes"}">
+            ${hidden}
+            <button class="${applied ? "secondary" : ""}" type="submit">${applied ? "Mark waiting" : "Mark applied"}</button>
+          </form>
+          <form method="post" action="/jobs/${job.id}/delete">
+            ${hidden}
+            <button class="secondary" type="submit">Delete</button>
+          </form>
+        </div>
       </article>`;
     })
     .join("")}</section>`;
+}
+
+function hiddenFilters(filters: { addedOn: string; status: JobStatusFilter; role: string }): string {
+  return `<input type="hidden" name="added" value="${escapeHtml(filters.addedOn)}">
+          <input type="hidden" name="status" value="${escapeHtml(filters.status)}">
+          <input type="hidden" name="role" value="${escapeHtml(filters.role)}">`;
 }
 
 function labelStatus(value: string): string {
