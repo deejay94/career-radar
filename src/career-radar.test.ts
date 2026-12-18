@@ -6,9 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 import { after, describe, it } from "node:test";
 import { CandidateProfileError, getCandidateProfile } from "./getCandidateProfile.ts";
 import { saveJob } from "./saveJob.ts";
-import { JobSearchError, searchJobs } from "./searchJobs.ts";
+import { JobSearchError, searchJobs } from "../dist/searchJobs.js";
+import { JOBICY_URLS, REMOTIVE_URL } from "../dist/discoverJobs.js";
 
-const boardUrl = "https://api.ashbyhq.com/posting-api/job-board/Ashby?includeCompensation=true";
+const now = new Date("2026-12-18T18:00:00.000Z");
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -17,16 +18,28 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function posting(overrides: Record<string, unknown> = {}) {
+function jobicy(overrides: Record<string, unknown> = {}) {
   return {
-    id: "listed-role",
-    title: "Product Engineer",
-    location: "United States",
-    isListed: true,
-    workplaceType: "Remote",
-    descriptionPlain: "Build the product",
-    jobUrl: "https://jobs.example/listed-role",
+    id: "platform",
+    url: "https://jobs.example/platform",
+    jobTitle: "Product Engineer",
+    companyName: "Northwind",
+    jobGeo: "USA",
+    jobExcerpt: "TypeScript",
+    pubDate: "2026-12-18T12:00:00.000Z",
+    salaryMin: 180000,
+    salaryMax: 220000,
+    salaryCurrency: "USD",
+    salaryPeriod: "yearly",
     ...overrides,
+  };
+}
+
+function boards(jobsByUrl: Record<string, unknown[]>) {
+  return async (url: string | URL | Request) => {
+    const target = String(url);
+    const jobs = jobsByUrl[target] ?? [];
+    return jsonResponse({ jobs });
   };
 }
 
@@ -108,56 +121,99 @@ describe("getCandidateProfile", () => {
 });
 
 describe("searchJobs", () => {
-  it("returns listed title matches from a saved board response", async () => {
-    let requested = "";
-    const listings = await searchJobs({ titleTerms: ["Engineer"], limit: 10 }, async (url) => {
-      requested = url;
-      return jsonResponse({
-        jobs: [
-          posting({ id: "platform", title: "Product Engineer" }),
-          posting({ id: "unlisted", title: "Product Engineer", isListed: false }),
-          posting({ id: "support", title: "Support" }),
-        ],
-      });
-    });
+  it("returns matching roles from Jobicy and Remotive", async () => {
+    const requested: string[] = [];
+    const listings = await searchJobs(
+      { titleTerms: ["Engineer"], limit: 10 },
+      async (url) => {
+        requested.push(String(url));
+        if (String(url) === REMOTIVE_URL) {
+          return jsonResponse({
+            jobs: [
+              {
+                id: 9,
+                url: "https://remotive.com/remote-jobs/example-9",
+                title: "Field Engineer",
+                company_name: "Contoso",
+                candidate_required_location: "USA",
+                publication_date: "2026-12-18T10:00:00",
+                salary: "$160k - $190k",
+              },
+              {
+                id: 10,
+                url: "https://remotive.com/remote-jobs/example-10",
+                title: "Office Manager",
+                company_name: "Contoso",
+                candidate_required_location: "USA",
+                publication_date: "2026-12-18T10:00:00",
+                salary: "",
+              },
+            ],
+          });
+        }
+        if (String(url) === JOBICY_URLS[0]) {
+          return jsonResponse({
+            jobs: [
+              jobicy(),
+              jobicy({
+                id: "old",
+                jobTitle: "Product Engineer",
+                pubDate: "2026-12-10T12:00:00.000Z",
+              }),
+              jobicy({ id: "sales", jobTitle: "Sales Engineer" }),
+              jobicy({ id: "brazil", jobGeo: "Brazil", jobTitle: "Product Engineer" }),
+            ],
+          });
+        }
+        return jsonResponse({ jobs: [] });
+      },
+      now,
+    );
 
-    assert.equal(requested, boardUrl);
+    assert.deepEqual(requested, [...JOBICY_URLS, REMOTIVE_URL]);
     assert.deepEqual(
       listings.map((listing) => listing.key),
-      ["ashby:platform"],
+      ["jobicy:platform", "remotive:9"],
     );
+    assert.equal(listings[0]?.reportedPay?.summary, "USD 180k–220k / yr");
+    assert.equal(listings[1]?.location, "Remote, USA");
+    assert.equal(listings[0]?.excerpt, "TypeScript");
   });
 
-  it("returns an empty list when the saved board has no listed matches", async () => {
-    const emptyBoard = await searchJobs({ limit: 5 }, async () => jsonResponse({ jobs: [] }));
-    const noTitleMatch = await searchJobs({ titleTerms: ["Zebra"], limit: 5 }, async () => {
-      return jsonResponse({ jobs: [posting({ title: "Product Engineer" })] });
-    });
+  it("returns an empty list when the boards have no matches", async () => {
+    const emptyBoard = await searchJobs({ limit: 5 }, boards({}), now);
+    const noTitleMatch = await searchJobs(
+      { titleTerms: ["Zebra"], limit: 5 },
+      boards({ [JOBICY_URLS[0] as string]: [jobicy()] }),
+      now,
+    );
 
     assert.deepEqual(emptyBoard, []);
     assert.deepEqual(noTitleMatch, []);
   });
 
   it("keeps a listing when compensation is missing", async () => {
-    const listings = await searchJobs({ limit: 5 }, async () => {
-      return jsonResponse({
-        jobs: [posting({ id: "no-pay", compensation: null })],
-      });
-    });
+    const listings = await searchJobs(
+      { limit: 5 },
+      boards({
+        [JOBICY_URLS[0] as string]: [jobicy({ id: "no-pay", salaryMin: null, salaryMax: null })],
+      }),
+      now,
+    );
 
     assert.equal(listings.length, 1);
-    assert.equal(listings[0]?.key, "ashby:no-pay");
+    assert.equal(listings[0]?.key, "jobicy:no-pay");
     assert.equal(listings[0]?.reportedPay, undefined);
   });
 
   it("reports an upstream failure instead of an empty list", async () => {
     const secret = "upstream-body-token";
     await assert.rejects(
-      searchJobs({ limit: 5 }, async () => new Response(secret, { status: 429 })),
+      searchJobs({ limit: 5 }, async () => new Response(secret, { status: 429 }), now),
       (error: unknown) => {
         assert.ok(error instanceof JobSearchError);
         assert.equal(error.status, 429);
-        assert.equal(error.message, "Job board request failed with status 429.");
+        assert.equal(error.message, "Jobicy request failed with status 429.");
         assert.equal(error.message.includes(secret), false);
         return true;
       },
@@ -175,15 +231,15 @@ describe("saveJob", () => {
 
   it("keeps two same-title roles after saving each one twice", () => {
     const platform = {
-      source: "ashby" as const,
-      key: "ashby:product-engineer-platform",
+      source: "jobicy",
+      key: "jobicy:product-engineer-platform",
       company: "Northwind",
       title: "Product Engineer",
       postingUrl: "https://jobs.example/northwind/product-engineer-platform",
     };
     const growth = {
-      source: "ashby" as const,
-      key: "ashby:product-engineer-growth",
+      source: "remotive",
+      key: "remotive:product-engineer-growth",
       company: "Northwind",
       title: "Product Engineer",
       postingUrl: "https://jobs.example/northwind/product-engineer-growth",

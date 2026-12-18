@@ -42,7 +42,10 @@ async function handleHome(url: URL, response: ServerResponse): Promise<void> {
   if (url.searchParams.get("refresh") !== "0") {
     try {
       const result = await refreshDashboard(dashboard);
-      notice = `Checked Jobicy. ${result.added} new matching roles from the last ${POSTING_WINDOW_HOURS} hours. ${result.alreadyTracked} were already here.`;
+      notice = `Checked Jobicy and Remotive. ${result.added} new matching roles from the last ${POSTING_WINDOW_HOURS} hours. ${result.alreadyTracked} were already here.`;
+      if (result.remotiveError) {
+        notice = `${notice} ${result.remotiveError}`;
+      }
     } catch (error) {
       notice = error instanceof Error ? error.message : "The job board could not be reached.";
     }
@@ -165,7 +168,7 @@ function renderPage(input: {
 <body>
   <main>
     <h1>Career Radar</h1>
-    <p class="lede">Roles from the last ${POSTING_WINDOW_HOURS} hours on Jobicy that say remote, Washington, DC, or the United States. Forward Deployed Engineer includes field, customer, and implementation titles. Developer Advocate includes evangelist and developer relations titles. Date added is the day a role first landed here.</p>
+    <p class="lede">Roles from the last ${POSTING_WINDOW_HOURS} hours on <a href="https://jobicy.com/">Jobicy</a> and <a href="https://remotive.com/">Remotive</a> that say remote, Washington, DC, or the United States. Forward Deployed Engineer includes field, customer, and implementation titles. Developer Advocate includes evangelist and developer relations titles. Date added is the day a role first landed here.</p>
     <p>Watching ${escapeHtml(profile.targetRoles.join(", "))}. Prefer ${escapeHtml(profile.preferences.workplace)} in ${escapeHtml(profile.preferences.location)}.</p>
     ${input.notice ? `<p>${escapeHtml(input.notice)}</p>` : ""}
     <form class="filters" method="get" action="/">
@@ -229,7 +232,7 @@ function renderGroup(
         <div class="row">
           <div>
             <h3>${escapeHtml(job.title)}</h3>
-            <p class="meta">${escapeHtml(job.company)} · ${escapeHtml(job.location || "Location not listed")}</p>
+            <p class="meta">${escapeHtml(job.company)} · ${escapeHtml(job.location || "Location not listed")} · ${escapeHtml(sourceLabel(job.source))}</p>
           </div>
           <a href="${escapeHtml(job.postingUrl)}">Open posting</a>
         </div>
@@ -259,6 +262,16 @@ function hiddenFilters(filters: { addedOn: string; status: JobStatusFilter; role
   return `<input type="hidden" name="added" value="${escapeHtml(filters.addedOn)}">
           <input type="hidden" name="status" value="${escapeHtml(filters.status)}">
           <input type="hidden" name="role" value="${escapeHtml(filters.role)}">`;
+}
+
+function sourceLabel(source: string): string {
+  if (source === "remotive") {
+    return "Remotive";
+  }
+  if (source === "jobicy") {
+    return "Jobicy";
+  }
+  return source;
 }
 
 function labelStatus(value: string): string {

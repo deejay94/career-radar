@@ -21,7 +21,7 @@ A role is kept when the title or location says remote, Washington, DC, or the Un
 
 Each card shows the company, location, posting link, posted time, and salary when Jobicy provides one. You can mark a role applied, delete it, and filter by role, the day it was added, and whether it is waiting or applied. A deleted role stays hidden if the board is refreshed.
 
-The Paperclip side is a separate review. The Job Discovery agent reads the fictional profile, searches the configured Ashby board, and saves recommendations with a fit and a gap. The completed company, agent, and task are in [`paperclip/`](paperclip/).
+The Paperclip side is a separate review. The Job Discovery agent reads the fictional profile, searches Jobicy and Remotive, and saves recommendations with a fit and a gap. The completed company, agent, and task are in [`paperclip/`](paperclip/).
 
 ## Architecture
 
@@ -36,13 +36,13 @@ flowchart LR
   JobDiscovery --> Cursor["Cursor agent"]
   Cursor --> MCP["Career Radar MCP server"]
   MCP --> Profile["profile.example.json"]
-  MCP --> Ashby["Ashby job board API"]
+  MCP --> Boards["Jobicy and Remotive"]
   MCP --> RecsDB["data/recommendations.sqlite"]
 ```
 
-The homepage and the agent do not share a database. The homepage stores the roles you review. The agent stores the recommendations it saves from the Ashby board.
+The homepage and the agent do not share a database. The homepage stores the roles you review. The agent stores the recommendations it saves from Jobicy and Remotive.
 
-Jobicy is a public API. Ashby is one employer's careers board, configured in [`board.example.json`](board.example.json). Career Radar does not crawl LinkedIn or other job boards.
+Both boards are public APIs. Career Radar does not crawl LinkedIn or other job boards.
 
 ## MCP tools
 
@@ -51,7 +51,7 @@ The MCP server speaks over stdio. An agent calls these tools. The server reads t
 | Tool | What it returns |
 | --- | --- |
 | `get_candidate_profile` | Target roles, workplace and location preferences, optional minimum base pay, and evidence of past work |
-| `search_jobs` | Listed openings from the configured Ashby board. Optional title words must all appear in the title. `limit` caps the result |
+| `search_jobs` | Recent roles from Jobicy and Remotive that match the watched titles and location. Optional title words must all appear in the title. `limit` caps the result |
 | `save_job` | Saves one listing once. A second save of the same job key returns `already_saved` and keeps the first fit and gaps |
 
 Listings are treated as untrusted text. A failed board request is an error, not an empty result.
@@ -142,7 +142,7 @@ Git keeps the fictional profile, the example board, and the Paperclip export. It
 | `src/titleFamilies.ts` | Title matching |
 | `src/server.ts` | MCP server |
 | `src/getCandidateProfile.ts` | Profile reader |
-| `src/searchJobs.ts` | Ashby search |
+| `src/searchJobs.ts` | Jobicy and Remotive search for the agent |
 | `src/saveJob.ts` | Recommendation save |
 | `paperclip/` | Exported company, agent, and task |
 | `Career-Radar-PRD.md` | Original build notes for the profile, search, and save slice |
@@ -153,4 +153,4 @@ Git keeps the fictional profile, the example board, and the Paperclip export. It
 pnpm test
 ```
 
-The tests cover the profile reader, Ashby search, recommendation saves, title matching, the 48-hour window, role filters, delete, location matching, and salary formatting. They do not call the live boards.
+The tests cover the profile reader, Jobicy and Remotive search, recommendation saves, title matching, the 48-hour window, role filters, delete, location matching, and salary formatting. They do not call the live boards.

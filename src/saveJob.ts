@@ -1,15 +1,14 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import * as z from "zod";
 
-const BOARD_FILENAME = "board.example.json";
-
-const boardConfigPath = join(
+const defaultDatabasePath = join(
   dirname(fileURLToPath(import.meta.url)),
   "..",
-  BOARD_FILENAME,
+  "data",
+  "recommendations.sqlite",
 );
 
 const nonEmptyString = z.string().min(1);
@@ -43,12 +42,6 @@ export const saveJobInputSchema = z.strictObject({
   listing: listingSchema,
   fit: nonEmptyString,
   gaps: nonEmptyString,
-});
-
-const boardConfigSchema = z.strictObject({
-  boardName: nonEmptyString,
-  company: nonEmptyString,
-  databasePath: nonEmptyString,
 });
 
 type SaveJobInputParsed = z.infer<typeof saveJobInputSchema>;
@@ -106,47 +99,12 @@ function invalidMessage(issues: z.ZodIssue[], label: string, fallback: string): 
   return issues.map((issue) => describeIssue(issue, label)).join("\n");
 }
 
-function readDatabasePath(): string {
-  let text: string;
-  try {
-    text = readFileSync(boardConfigPath, "utf8");
-  } catch (error) {
-    const code =
-      typeof error === "object" && error !== null && "code" in error
-        ? error.code
-        : undefined;
-    if (code === "ENOENT") {
-      throw new SaveJobError(`Job board configuration is missing (${BOARD_FILENAME}).`);
-    }
-    throw new SaveJobError(`Job board configuration could not be read (${BOARD_FILENAME}).`);
-  }
-
-  let value: unknown;
-  try {
-    value = JSON.parse(text) as unknown;
-  } catch {
-    throw new SaveJobError(`Job board configuration is not valid JSON (${BOARD_FILENAME}).`);
-  }
-
-  const parsed = boardConfigSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new SaveJobError(
-      invalidMessage(
-        parsed.error.issues,
-        "Job board configuration",
-        `Job board configuration has an invalid shape (${BOARD_FILENAME}).`,
-      ),
-    );
-  }
-  return parsed.data.databasePath;
-}
-
 function resolveDatabasePath(databasePath: string): string {
   if (databasePath === ":memory:" || isAbsolute(databasePath)) {
     return databasePath;
   }
 
-  return join(dirname(boardConfigPath), databasePath);
+  return join(dirname(defaultDatabasePath), databasePath);
 }
 
 function openDatabase(databasePath: string): DatabaseSync {
@@ -245,7 +203,7 @@ export function saveJob(input: SaveJobInput, databasePath?: string): SaveJobResu
     );
   }
 
-  const db = openDatabase(resolveDatabasePath(databasePath ?? readDatabasePath()));
+  const db = openDatabase(resolveDatabasePath(databasePath ?? defaultDatabasePath));
   try {
     return insertRecommendation(db, parsed.data);
   } finally {

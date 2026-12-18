@@ -1,88 +1,28 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import * as z from "zod";
-
-const BOARD_FILENAME = "board.example.json";
-const SOURCE = "ashby";
-const BOARD_ENDPOINT = "https://api.ashbyhq.com/posting-api/job-board";
-
-const boardConfigPath = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  BOARD_FILENAME,
-);
+import { fetchDiscoveryJobs, type BoardFetcher } from "./discoverJobs.js";
+import { formatReportedPay, jobsPostedSince, matchesWorkplace } from "./jobDashboard.js";
+import { matchTitleFamily } from "./titleFamilies.js";
 
 const nonEmptyString = z.string().min(1);
-
-const boardConfigSchema = z.strictObject({
-  boardName: nonEmptyString,
-  company: nonEmptyString,
-  databasePath: nonEmptyString,
-});
 
 export const searchQuerySchema = z.strictObject({
   titleTerms: z.array(nonEmptyString).optional(),
   limit: z.number().int().positive(),
 });
 
-const payComponentSchema = z.object({
-  compensationType: z.string().nullish(),
-  interval: z.string().nullish(),
-  currencyCode: z.string().nullish(),
-  minValue: z.number().nullish(),
-  maxValue: z.number().nullish(),
-});
-
-const ashbyJobSchema = z.object({
-  id: z.string().nullish(),
-  title: z.string().nullish(),
-  location: z.string().nullish(),
-  isListed: z.boolean().nullish(),
-  workplaceType: z.string().nullish(),
-  descriptionPlain: z.string().nullish(),
-  descriptionHtml: z.string().nullish(),
-  jobUrl: z.string().nullish(),
-  shouldDisplayCompensationOnJobPostings: z.boolean().nullish(),
-  compensation: z
-    .object({
-      compensationTierSummary: z.string().nullish(),
-      scrapeableCompensationSalarySummary: z.string().nullish(),
-      summaryComponents: z.array(payComponentSchema).nullish(),
-    })
-    .nullish(),
-});
-
-const ashbyBoardSchema = z.object({
-  jobs: z.array(z.unknown()),
-});
-
-type BoardConfig = z.infer<typeof boardConfigSchema>;
-type AshbyJob = z.infer<typeof ashbyJobSchema>;
-
-export type PayComponent = {
-  compensationType?: string;
-  interval?: string;
-  currencyCode?: string;
-  minimum?: number;
-  maximum?: number;
-};
-
-export type ReportedPay = {
-  summary?: string;
-  components: PayComponent[];
-};
-
 export type JobListing = {
-  source: typeof SOURCE;
+  source: string;
   key: string;
   company: string;
-  title?: string;
+  title: string;
   location?: string;
-  workplaceType?: string;
-  description?: string;
-  postingUrl?: string;
-  reportedPay?: ReportedPay;
+  postingUrl: string;
+  postedAt: string;
+  excerpt?: string;
+  reportedPay?: {
+    summary: string;
+    components: [];
+  };
 };
 
 export type JobSearchQuery = {
@@ -90,7 +30,7 @@ export type JobSearchQuery = {
   limit: number;
 };
 
-export type JobBoardFetcher = (url: string) => Promise<Response>;
+export type JobBoardFetcher = BoardFetcher;
 
 export class JobSearchError extends Error {
   readonly status?: number;
@@ -106,13 +46,11 @@ function formatPath(path: PropertyKey[]): string {
   if (path.length === 0) {
     return "value";
   }
-
   return path.map((segment) => String(segment)).join(".");
 }
 
 function describeIssue(issue: z.ZodIssue, label: string): string {
   const path = formatPath(issue.path);
-
   switch (issue.code) {
     case "invalid_type":
       return `${label} is invalid at ${path}: expected ${issue.expected}.`;
@@ -137,166 +75,26 @@ function invalidMessage(issues: z.ZodIssue[], label: string, fallback: string): 
   if (issues.length === 0) {
     return fallback;
   }
-
   return issues.map((issue) => describeIssue(issue, label)).join("\n");
 }
 
-function omitUndefined<T extends Record<string, unknown>>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
-}
-
-function knownString(value: string | null | undefined): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function readBoardConfig(): BoardConfig {
-  let text: string;
-  try {
-    text = readFileSync(boardConfigPath, "utf8");
-  } catch (error) {
-    const code =
-      typeof error === "object" && error !== null && "code" in error
-        ? error.code
-        : undefined;
-    if (code === "ENOENT") {
-      throw new JobSearchError(`Job board configuration is missing (${BOARD_FILENAME}).`);
-    }
-    throw new JobSearchError(`Job board configuration could not be read (${BOARD_FILENAME}).`);
-  }
-
-  let value: unknown;
-  try {
-    value = JSON.parse(text) as unknown;
-  } catch {
-    throw new JobSearchError(`Job board configuration is not valid JSON (${BOARD_FILENAME}).`);
-  }
-
-  const parsed = boardConfigSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new JobSearchError(
-      invalidMessage(
-        parsed.error.issues,
-        "Job board configuration",
-        `Job board configuration has an invalid shape (${BOARD_FILENAME}).`,
-      ),
-    );
-  }
-  return parsed.data;
-}
-
-function boardUrl(boardName: string): string {
-  return `${BOARD_ENDPOINT}/${encodeURIComponent(boardName)}?includeCompensation=true`;
-}
-
-function titleMatches(title: string | undefined, titleTerms: string[]): boolean {
+function titleMatches(title: string, titleTerms: string[]): boolean {
   if (titleTerms.length === 0) {
     return true;
   }
-  if (!title) {
-    return false;
-  }
-
   const haystack = title.toLowerCase();
   return titleTerms.every((term) => haystack.includes(term.toLowerCase()));
 }
 
-function stableKey(job: AshbyJob): string | undefined {
-  const id = knownString(job.id);
-  if (id) {
-    return `${SOURCE}:${id}`;
-  }
-
-  const postingUrl = knownString(job.jobUrl);
-  if (postingUrl) {
-    return `${SOURCE}:${postingUrl}`;
-  }
-
-  return undefined;
-}
-
-function reportedPay(job: AshbyJob): ReportedPay | undefined {
-  if (job.shouldDisplayCompensationOnJobPostings === false) {
-    return undefined;
-  }
-
-  const compensation = job.compensation;
-  if (!compensation) {
-    return undefined;
-  }
-
-  const summary =
-    knownString(compensation.scrapeableCompensationSalarySummary) ??
-    knownString(compensation.compensationTierSummary);
-  const components = (compensation.summaryComponents ?? []).flatMap((component) => {
-    const normalized = omitUndefined({
-      compensationType: knownString(component.compensationType),
-      interval: knownString(component.interval),
-      currencyCode: knownString(component.currencyCode),
-      minimum: typeof component.minValue === "number" ? component.minValue : undefined,
-      maximum: typeof component.maxValue === "number" ? component.maxValue : undefined,
-    });
-    return Object.keys(normalized).length > 0 ? [normalized] : [];
-  });
-
-  if (!summary && components.length === 0) {
-    return undefined;
-  }
-
-  return {
-    ...(summary ? { summary } : {}),
-    components,
-  };
-}
-
-function toListing(job: AshbyJob, company: string): JobListing {
-  const key = stableKey(job);
-  if (!key) {
-    throw new JobSearchError("Job board response had an unexpected shape.");
-  }
-
-  const title = knownString(job.title);
-  const location = knownString(job.location);
-  const workplaceType = knownString(job.workplaceType);
-  const description = knownString(job.descriptionPlain) ?? knownString(job.descriptionHtml);
-  const postingUrl = knownString(job.jobUrl);
-  const pay = reportedPay(job);
-
-  return {
-    source: SOURCE,
-    key,
-    company,
-    ...(title ? { title } : {}),
-    ...(location ? { location } : {}),
-    ...(workplaceType ? { workplaceType } : {}),
-    ...(description ? { description } : {}),
-    ...(postingUrl ? { postingUrl } : {}),
-    ...(pay ? { reportedPay: pay } : {}),
-  };
-}
-
-function parseJobs(payload: unknown): AshbyJob[] {
-  const envelope = ashbyBoardSchema.safeParse(payload);
-  if (!envelope.success) {
-    throw new JobSearchError("Job board response had an unexpected shape.");
-  }
-
-  return envelope.data.jobs.map((job) => {
-    const parsed = ashbyJobSchema.safeParse(job);
-    if (!parsed.success) {
-      throw new JobSearchError("Job board response had an unexpected shape.");
-    }
-    return parsed.data;
-  });
+function statusFromMessage(message: string): number | undefined {
+  const match = message.match(/status (\d+)/);
+  return match ? Number(match[1]) : undefined;
 }
 
 export async function searchJobs(
   query: JobSearchQuery,
   fetcher: JobBoardFetcher = fetch,
+  now = new Date(),
 ): Promise<JobListing[]> {
   const parsedQuery = searchQuerySchema.safeParse(query);
   if (!parsedQuery.success) {
@@ -305,33 +103,37 @@ export async function searchJobs(
     );
   }
 
-  const { boardName, company } = readBoardConfig();
+  let jobs;
+  try {
+    jobs = await fetchDiscoveryJobs(fetcher, now);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Job board request failed.";
+    throw new JobSearchError(message, statusFromMessage(message));
+  }
+
   const titleTerms = parsedQuery.data.titleTerms ?? [];
-  let response: Response;
-  try {
-    response = await fetcher(boardUrl(boardName));
-  } catch {
-    throw new JobSearchError("Job board request failed.");
-  }
-
-  if (!response.ok) {
-    throw new JobSearchError(`Job board request failed with status ${response.status}.`, response.status);
-  }
-
-  let payload: unknown;
-  try {
-    payload = (await response.json()) as unknown;
-  } catch {
-    throw new JobSearchError("Job board response was not valid JSON.");
-  }
-
-  const matches = parseJobs(payload).filter((job) => {
-    return job.isListed === true && titleMatches(knownString(job.title), titleTerms);
-  });
-
-  if (matches.some((job) => stableKey(job) === undefined)) {
-    throw new JobSearchError("Job board response had an unexpected shape.");
-  }
-
-  return matches.slice(0, parsedQuery.data.limit).map((job) => toListing(job, company));
+  return jobsPostedSince(jobs, now)
+    .filter(
+      (job) =>
+        matchTitleFamily(job.title) !== null &&
+        matchesWorkplace(job.title, job.location) &&
+        titleMatches(job.title, titleTerms),
+    )
+    .slice(0, parsedQuery.data.limit)
+    .map((job) => {
+      const pay = formatReportedPay(job);
+      const location = job.location.trim();
+      const excerpt = job.excerpt.trim();
+      return {
+        source: job.source,
+        key: `${job.source}:${job.id}`,
+        company: job.company,
+        title: job.title,
+        postingUrl: job.url,
+        postedAt: job.postedAt,
+        ...(location ? { location } : {}),
+        ...(excerpt ? { excerpt } : {}),
+        ...(pay ? { reportedPay: { summary: pay, components: [] } } : {}),
+      };
+    });
 }

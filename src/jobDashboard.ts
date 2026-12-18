@@ -9,6 +9,7 @@ const POSTING_WINDOW_MS = POSTING_WINDOW_HOURS * 60 * 60 * 1000;
 
 export type IncomingJob = {
   id: string;
+  source: string;
   title: string;
   company: string;
   url: string;
@@ -176,7 +177,7 @@ export class JobDashboard {
         INSERT INTO dashboard_jobs (
           job_key, source, company, title, location, posting_url, title_family,
           posted_at, added_at, applied_at, evidence, gap, reported_pay
-        ) VALUES (?, 'jobicy', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
         ON CONFLICT(job_key) DO UPDATE SET
           company = excluded.company,
           title = excluded.title,
@@ -197,7 +198,7 @@ export class JobDashboard {
           continue;
         }
         const notes = assessJob(job, technologies, minimumBasePay);
-        const jobKey = `jobicy:${job.id}`;
+        const jobKey = `${job.source}:${job.id}`;
         const existed = db
           .prepare("SELECT id, dismissed_at FROM dashboard_jobs WHERE job_key = ?")
           .get(jobKey) as { id: number; dismissed_at: string | null } | undefined;
@@ -206,6 +207,7 @@ export class JobDashboard {
         }
         const result = insert.run(
           jobKey,
+          job.source,
           job.company,
           job.title,
           job.location,

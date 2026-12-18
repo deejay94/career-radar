@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { refreshDashboard, JOBICY_URLS } from "../dist/discoverJobs.js";
+import { refreshDashboard, JOBICY_URLS, REMOTIVE_URL, parseRemotiveSalary } from "../dist/discoverJobs.js";
 import { JobDashboard, formatReportedPay, type IncomingJob } from "../dist/jobDashboard.js";
 import { matchTitleFamily } from "./titleFamilies.ts";
 
@@ -9,6 +9,7 @@ const now = new Date("2026-12-17T20:00:00.000Z");
 function job(overrides: Partial<IncomingJob> = {}): IncomingJob {
   return {
     id: "1",
+    source: "jobicy",
     title: "Senior Software Engineer",
     company: "Northwind",
     url: "https://jobs.example/1",
@@ -159,13 +160,28 @@ describe("job dashboard", () => {
     assert.equal(below.list()[0]?.gap, "Reported pay is below the 150000 minimum.");
   });
 
-  it("reads the engineer, advocate, and devrel feeds", async () => {
+  it("reads the engineer, advocate, devrel, and Remotive feeds", async () => {
     const seen: string[] = [];
     const fetcher = async (url: string | URL | Request) => {
       seen.push(String(url));
       return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
     };
     await refreshDashboard(new JobDashboard(":memory:"), fetcher, now);
-    assert.deepEqual(seen, [...JOBICY_URLS]);
+    assert.deepEqual(seen, [...JOBICY_URLS, REMOTIVE_URL]);
+  });
+
+  it("reads a Remotive salary range", () => {
+    assert.deepEqual(parseRemotiveSalary("$170k - $200k"), {
+      min: 170000,
+      max: 200000,
+      currency: "USD",
+      period: "yearly",
+    });
+    assert.deepEqual(parseRemotiveSalary("$14 - $20/hour"), {
+      min: 14,
+      max: 20,
+      currency: "USD",
+      period: "hourly",
+    });
   });
 });

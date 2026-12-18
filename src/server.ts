@@ -50,7 +50,7 @@ function createServer(): McpServer {
     "search_jobs",
     {
       description:
-        "Search the configured employer board for listed openings. Title words are optional. The limit caps how many listings return, in the board's order. Each listing has a stable key.",
+        "Search Jobicy and Remotive for roles posted in the last 48 hours that match the watched titles and say remote, Washington, DC, or the United States. Title words are optional and must all appear in the title. The limit caps how many listings return. Each listing has a stable key.",
       inputSchema: searchQuerySchema,
     },
     async (query) => {
