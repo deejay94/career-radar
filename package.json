@@ -7,8 +7,12 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/server.js",
-    "dashboard": "node dist/web.js",
+    "discover": "tsc -p tsconfig.build.json && node dist/cli.js discover",
+    "jobs": "tsc -p tsconfig.build.json && node dist/cli.js jobs",
+    "job-search": "tsc -p tsconfig.build.json && node dist/cli.js job-search",
+    "hn": "tsc -p tsconfig.build.json && node dist/cli.js hn",
+    "start": "tsc -p tsconfig.build.json && node dist/web.js",
+    "dashboard": "tsc -p tsconfig.build.json && node dist/web.js",
     "test": "tsc -p tsconfig.build.json && node --test src/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

@@ -1,0 +1,64 @@
+{
+  "thread": {
+    "id": 50716606,
+    "by": "whoishiring",
+    "title": "Ask HN: Who is hiring? (December 2026)",
+    "type": "story",
+    "kids": [1001, 1002, 1003, 1004]
+  },
+  "freelancer": {
+    "id": 50716607,
+    "by": "whoishiring",
+    "title": "Ask HN: Freelancer? Seeking freelancer? (December 2026)",
+    "type": "story",
+    "kids": [2001, 2002]
+  },
+  "comments": {
+    "1001": {
+      "id": 1001,
+      "by": "adafounder",
+      "parent": 50716606,
+      "time": 1796141000,
+      "type": "comment",
+      "text": "Lumenstack | Founding Engineer | Remote (US) | Full-time | Seed<p>Lumenstack is a seed-stage company with a team of 8. We build customer-facing TypeScript tools. Apply at <a href=\"https://jobs.ashbyhq.com/lumenstack/founding\">https://jobs.ashbyhq.com/lumenstack/founding</a> or email founders@lumenstack.example. Founder: Ada."
+    },
+    "1002": {
+      "id": 1002,
+      "by": "nwhiring",
+      "parent": 50716606,
+      "time": 1796142000,
+      "type": "comment",
+      "text": "Northwind | Forward Deployed Engineer | Washington, DC | Hybrid | Full-time<p>Early team in DC. Product engineering with customers. Email hiring@northwind.example."
+    },
+    "1003": {
+      "id": 1003,
+      "by": "bigco",
+      "parent": 50716606,
+      "time": 1796143000,
+      "type": "comment",
+      "text": "Giant Retail | Mechanical Design Engineer | Onsite, Seattle | Full-time<p>Design mechanical assemblies for warehouse robots."
+    },
+    "1004": {
+      "id": 1004,
+      "deleted": true,
+      "parent": 50716606,
+      "type": "comment"
+    },
+    "2001": {
+      "id": 2001,
+      "by": "contractco",
+      "parent": 50716607,
+      "time": 1796144000,
+      "type": "comment",
+      "text": "SEEKING FREELANCER | Applied AI Engineer | Remote (US) | Contract<p>Need a contractor to ship an LLM workflow for a 6-person product team. Email talent@contractco.example."
+    },
+    "2002": {
+      "id": 2002,
+      "by": "availdev",
+      "parent": 50716607,
+      "time": 1796145000,
+      "type": "comment",
+      "text": "SEEKING WORK | Full-stack engineer available for contract<p>I am a freelancer looking for work."
+    }
+  }
+}

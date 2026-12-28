@@ -1,0 +1,152 @@
+[
+  {
+    "sourceId": "gusto",
+    "name": "Gusto",
+    "website": "https://gusto.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "amplitude",
+    "name": "Amplitude",
+    "website": "https://amplitude.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "webflow",
+    "name": "Webflow",
+    "website": "https://webflow.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "faire",
+    "name": "Faire",
+    "website": "https://www.faire.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "flexport",
+    "name": "Flexport",
+    "website": "https://www.flexport.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "retool",
+    "name": "Retool",
+    "website": "https://retool.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "brex",
+    "name": "Brex",
+    "website": "https://www.brex.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "checkr",
+    "name": "Checkr",
+    "website": "https://checkr.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "scale-ai",
+    "name": "Scale AI",
+    "website": "https://scale.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "deel",
+    "name": "Deel",
+    "website": "https://www.deel.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "whatnot",
+    "name": "Whatnot",
+    "website": "https://www.whatnot.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "gitlab",
+    "name": "GitLab",
+    "website": "https://about.gitlab.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "segment",
+    "name": "Segment",
+    "website": "https://segment.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "dropbox",
+    "name": "Dropbox",
+    "website": "https://www.dropbox.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  },
+  {
+    "sourceId": "razorpay",
+    "name": "Razorpay",
+    "website": "https://razorpay.com",
+    "ycBatch": null,
+    "industry": null,
+    "teamSize": null,
+    "location": null,
+    "hiringHint": null
+  }
+]

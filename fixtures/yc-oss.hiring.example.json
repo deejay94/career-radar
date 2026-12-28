@@ -1,0 +1,46 @@
+[
+  {
+    "id": 101,
+    "name": "Northwind Robotics",
+    "website": "https://northwind.example",
+    "batch": "Winter 2024",
+    "industry": "Industrials",
+    "team_size": 18,
+    "all_locations": "San Francisco, CA, USA",
+    "isHiring": true,
+    "status": "Active"
+  },
+  {
+    "id": 102,
+    "name": "Y Combinator",
+    "website": "https://www.ycombinator.com",
+    "batch": "Unspecified",
+    "industry": null,
+    "team_size": 100,
+    "all_locations": "",
+    "isHiring": true,
+    "status": "Active"
+  },
+  {
+    "id": 103,
+    "name": "No Site Labs",
+    "website": "",
+    "batch": "Summer 2025",
+    "industry": "B2B",
+    "team_size": 8,
+    "all_locations": "Remote",
+    "isHiring": true,
+    "status": "Active"
+  },
+  {
+    "id": 104,
+    "name": "LinkedIn Only Co",
+    "website": "https://lnkd.in/example",
+    "batch": "Winter 2026",
+    "industry": "B2B",
+    "team_size": 3,
+    "all_locations": "Remote",
+    "isHiring": true,
+    "status": "Active"
+  }
+]

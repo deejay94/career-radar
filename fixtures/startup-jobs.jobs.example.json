@@ -1,0 +1,103 @@
+{
+  "data": [
+    {
+      "id": 9001,
+      "title": "Forward Deployed Engineer",
+      "url": "https://startup.jobs/forward-deployed-engineer-lumenstack-9001",
+      "published_at": "2026-12-20T15:04:38.535Z",
+      "employment_type": "full-time",
+      "workplace_type": "remote",
+      "location": {
+        "city": null,
+        "state": null,
+        "country": "United States",
+        "country_code": "US"
+      },
+      "roles": [
+        {
+          "title": "Software Engineer",
+          "slug": "software-engineer",
+          "parent_slug": "engineering",
+          "url": "https://startup.jobs/roles/software-engineer"
+        }
+      ],
+      "salary": "USD 140,000 – 170,000 per year",
+      "company": {
+        "name": "Lumenstack",
+        "slug": "lumenstack",
+        "url": "https://startup.jobs/lumenstack",
+        "website_url": "https://lumenstack.example/",
+        "logo_url": null,
+        "active_jobs_count": 3
+      },
+      "description_html": "<p>Work directly with customers to deploy TypeScript systems, integrate APIs, and ship production software with a small product team. This full-time remote role is open to candidates in the United States. You will own discovery, implementation, and rollout for customer-facing engineering work.</p><p>This job was originally posted on <a href=\"https://startup.jobs/forward-deployed-engineer-lumenstack-9001\">Startup Jobs</a>.</p>"
+    },
+    {
+      "id": 9002,
+      "title": "Product Engineer",
+      "url": "https://startup.jobs/product-engineer-northwind-9002",
+      "published_at": "2026-12-21T12:00:00.000Z",
+      "employment_type": "contractor",
+      "workplace_type": "hybrid",
+      "location": {
+        "city": "Washington",
+        "state": "DC",
+        "country": "United States",
+        "country_code": "US"
+      },
+      "roles": [
+        {
+          "title": "Product Engineer",
+          "slug": "product-engineer",
+          "parent_slug": "engineering",
+          "url": "https://startup.jobs/roles/product-engineer"
+        }
+      ],
+      "salary": null,
+      "company": {
+        "name": "Northwind",
+        "slug": "northwind",
+        "url": "https://startup.jobs/northwind",
+        "website_url": "https://northwind.example/",
+        "logo_url": null,
+        "active_jobs_count": 2
+      },
+      "description_html": "<p>Contract product engineer in Washington, DC. Own features end to end with React, Node.js, and customer interviews. Hybrid schedule in the District of Columbia.</p><p>This job was originally posted on <a href=\"https://startup.jobs/product-engineer-northwind-9002\">Startup Jobs</a>.</p>"
+    },
+    {
+      "id": 9003,
+      "title": "Account Executive",
+      "url": "https://startup.jobs/account-executive-salesco-9003",
+      "published_at": "2026-12-22T12:00:00.000Z",
+      "employment_type": "full-time",
+      "workplace_type": "remote",
+      "location": {
+        "city": null,
+        "state": null,
+        "country": "United States",
+        "country_code": "US"
+      },
+      "roles": [
+        {
+          "title": "Sales",
+          "slug": "sales",
+          "parent_slug": null,
+          "url": "https://startup.jobs/roles/sales"
+        }
+      ],
+      "salary": "USD 80,000 per year",
+      "company": {
+        "name": "SalesCo",
+        "slug": "salesco",
+        "url": "https://startup.jobs/salesco",
+        "website_url": "https://salesco.example/",
+        "logo_url": null,
+        "active_jobs_count": 1
+      },
+      "description_html": "<p>Sell our platform to enterprise buyers. Quota carrying remote role.</p><p>This job was originally posted on <a href=\"https://startup.jobs/account-executive-salesco-9003\">Startup Jobs</a>.</p>"
+    }
+  ],
+  "total_count": 3,
+  "has_more": false,
+  "next_cursor": null
+}
