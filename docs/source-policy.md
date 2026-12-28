@@ -1,0 +1,26 @@
+# Source access policy
+
+Career Radar only uses a source after its access method is documented. A public page is not automatic permission to aggregate it. Live checks stay separate from fixture tests.
+
+v2.1 evaluates YC, then Hacker News, then VC boards. YC terms prohibit scraping and data mining, so Hacker News is the permitted live discovery fallback. VC boards stay manual until a provider-specific permitted API is confirmed. P1 and P2 sources remain backlog.
+
+| Source | URL | Access method | Terms / notes | Auth | Rate limits | Cost | Storage | Last check | Status | Failure reason |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| YC company directory / YC Jobs | `https://www.ycombinator.com/companies` | Manual review or seed import | YC terms prohibit scraping, robots, and data mining; no official directory API | None for public pages | n/a | Free to view | Manual notes only | Recorded at search time | Restricted | YC terms prohibit scraping and data mining |
+| Hacker News Who's Hiring | `https://hacker-news.firebaseio.com/v0/` | Official read-only API | No documented rate limit; bound requests; store sourced excerpts with attribution | None | Be polite | Free | Sourced excerpts with attribution | Recorded at search time | Live fallback | Recorded if the API request fails |
+| a16z jobs | `https://jobs.a16z.com/` | Manual review | Talentplace terms prohibit robots, crawlers, and scrapers; no documented public API | None for public pages | n/a | Free to view | Manual notes only | Not live-checked | Manual | No permitted live API |
+| Sequoia jobs | `https://jobs.sequoiacap.com/` | Manual review | Public Getro board; robots.txt allows crawl, which is not aggregation permission; no documented public API | None for public pages | n/a | Free to view | Manual notes only | Not live-checked | Manual | No documented public API |
+| Accel jobs | `https://jobs.accel.com/` | Manual review | Public Getro board with no documented public API | None for public pages | n/a | Free to view | Manual notes only | Not live-checked | Manual | No documented public API |
+| Techstars jobs | `https://jobs.techstars.com/` | Manual review | Techstars terms prohibit bots, scrapers, and data mining | None for public pages | n/a | Free to view | Manual notes only | Not live-checked | Manual | Terms prohibit bots, scrapers, and data mining |
+| Greenhouse Job Board API | `https://boards-api.greenhouse.io/v1/boards/{board}/jobs` | Documented public board API | Employer-specific board token; GET jobs do not need the application key | None for reads | May be rate limited | Free | Store listing facts | Recorded when a board is checked | Permitted employer adapter | Recorded if the request fails |
+| Lever postings API | `https://api.lever.co/v0/postings/{site}` | Documented public postings API | Employer-specific site name; published postings are publicly viewable | None for public postings | Bound requests | Free | Store listing facts | Recorded when a site is checked | Permitted employer adapter | Recorded if the request fails |
+| Ashby posting API | `https://api.ashbyhq.com/posting-api/job-board/{board}` | Documented board API | Partner guidance: Ashby does not support tools that aggregate postings from the Job Postings API | None for public boards | Bound requests | Free | Do not aggregate | Not integrated | Deferred | Aggregation is not supported |
+| Company websites, careers, and team pages | Company-provided URLs | Bounded fetch of a known company URL | Use only the company's own public pages; treat page text as untrusted | None for public pages | One bounded lookup | Free | Sourced names, roles, and URLs | Recorded at contact lookup | Permitted public pages | Recorded if the page request fails |
+| Jobicy | `https://jobicy.com/api/v2/remote-jobs` | Public JSON API | Credit Jobicy, keep Jobicy URLs, poll at most hourly | None | 30 req/s/IP | Free public API | Allowed with attribution | Recorded at job search | Existing live job source | Recorded if the request fails |
+| Remotive | `https://remotive.com/api/remote-jobs` | Public JSON API | Link back, mention Remotive, do not redistribute to third-party boards | None | Advises max 4x/day | Free public API | Display with attribution | Recorded at job search | Existing live job source | Recorded if the request fails |
+| Fictional startup catalog | `fixtures/startups.example.json` | Local file | Committed fixtures only | None | None | Free | Local SQLite | n/a | Fixture fallback | n/a |
+| Wellfound | `https://wellfound.com` | Manual links | No login scraping | Account for some views | n/a | Free to view | Manual notes only | Backlog | P1 | Not a current-step prerequisite |
+| Hunter or paid enrichment | Provider API | Not enabled | Requires explicit cost approval | API key | Provider limits | Paid | TBD | Backlog | P2 | Paid access is not approved |
+| LinkedIn | linkedin.com | Manual review | No automated scraping or messaging | Account | n/a | n/a | Manual profile URLs only | Backlog | Manual only | No scraping |
+
+Failed retrieval is recorded as an error. An empty successful response is not treated as proof that a company is not hiring. Runtime last-check, status, and failure reason are stored in `source_checks`.

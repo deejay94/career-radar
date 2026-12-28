@@ -4,10 +4,15 @@ import { refreshDashboard } from "./discoverJobs.js";
 import { listRecommendations, type Recommendation } from "./recommendations.js";
 import { matchTitleFamily, titleFamilies } from "./titleFamilies.js";
 import { seedRecommendations } from "./seedRecommendations.js";
+import { recordActivity } from "./activity.js";
+import { listReviewQueue } from "./reviewQueue.js";
+import { linkRecommendationsToCompanies } from "./jobs.js";
+import { listSourceFailures, listSourceRegistry } from "./sourceRegistry.js";
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST?.trim() || (process.env.RAILWAY_ENVIRONMENT ? "0.0.0.0" : "127.0.0.1");
 seedRecommendations();
+linkRecommendationsToCompanies();
 const dashboard = new JobDashboard();
 
 const server = createServer(async (request, response) => {
@@ -27,6 +32,10 @@ const server = createServer(async (request, response) => {
     const removed = url.pathname.match(/^\/jobs\/(\d+)\/delete$/);
     if (request.method === "POST" && removed) {
       await handleDelete(Number(removed[1]), request, response);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/activity") {
+      await handleActivity(request, response);
       return;
     }
     const applied = url.pathname.match(/^\/jobs\/(\d+)$/);
@@ -67,9 +76,36 @@ async function handleHome(url: URL, response: ServerResponse): Promise<void> {
   const addedOn = url.searchParams.get("added") || "";
   const status = parseStatus(url.searchParams.get("status"));
   const role = parseRole(url.searchParams.get("role"));
-  const jobs = dashboard.list(addedOn || undefined, status, role);
-  const shortlist = visibleShortlist(status, role);
+  const company = url.searchParams.get("company") || "";
+  const source = url.searchParams.get("source") || "";
+  const jobs = dashboard
+    .list(addedOn || undefined, status, role)
+    .filter((job) => matchesCompany(job.company, company) && matchesSource(job.source, source));
+  const shortlist = visibleShortlist(status, role).filter(
+    (item) =>
+      matchesCompany(item.recommendation.company, company) &&
+      matchesSource(item.recommendation.source, source),
+  );
   const shortlistKeys = new Set(shortlist.map((item) => item.recommendation.jobKey));
+  const fit = url.searchParams.get("fit") || "";
+  const review = url.searchParams.get("review") || "";
+  const leads = listReviewQueue().filter((lead) => {
+    if (fit && lead.fit_category !== fit) {
+      return false;
+    }
+    if (review && lead.review_status !== review) {
+      return false;
+    }
+    if (!matchesCompany(lead.name, company)) {
+      return false;
+    }
+    if (source && (lead.source ?? "") !== source) {
+      return false;
+    }
+    return true;
+  });
+  const sourceFailures = listSourceFailures();
+  const sources = sourceOptions(leads, shortlist, jobs);
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   response.end(
     renderPage({
@@ -77,11 +113,33 @@ async function handleHome(url: URL, response: ServerResponse): Promise<void> {
       addedOn,
       status,
       role: role ?? "",
+      fit,
+      review,
+      company,
+      source,
       jobs: jobs.filter((job) => !shortlistKeys.has(job.jobKey)),
       shortlist,
+      leads,
+      sourceFailures,
+      sources,
+      sourceEntry: source ? listSourceRegistry().find((entry) => entry.id === source) ?? null : null,
       dates: dashboard.addedDates(),
     }),
   );
+}
+
+async function handleActivity(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const form = new URLSearchParams(await readBody(request));
+  const companyId = Number(form.get("companyId"));
+  recordActivity({
+    companyId: Number.isInteger(companyId) && companyId > 0 ? companyId : undefined,
+    kind: (form.get("kind") as "review" | "application" | "outreach") || "review",
+    status: form.get("status") || "recorded",
+    notes: form.get("notes") || undefined,
+    followUpOn: form.get("followUpOn") || undefined,
+  });
+  response.writeHead(303, { location: "/?refresh=0" });
+  response.end();
 }
 
 type ShortlistItem = {
@@ -133,7 +191,7 @@ async function handleDelete(id: number, request: IncomingMessage, response: Serv
 
 function redirectHome(form: URLSearchParams, response: ServerResponse): void {
   const query = new URLSearchParams();
-  for (const key of ["added", "status", "role"]) {
+  for (const key of ["added", "status", "role", "company", "source", "fit", "review"]) {
     const value = form.get(key);
     if (value) {
       query.set(key, value);
@@ -149,6 +207,34 @@ function parseStatus(value: string | null): JobStatusFilter {
     return value;
   }
   return "all";
+}
+
+function matchesCompany(name: string, company: string): boolean {
+  return !company || name.toLowerCase().includes(company.toLowerCase());
+}
+
+function matchesSource(value: string, source: string): boolean {
+  return !source || value === source;
+}
+
+function sourceOptions(
+  leads: ReturnType<typeof listReviewQueue>,
+  shortlist: ShortlistItem[],
+  jobs: StoredJob[],
+): Array<{ id: string; label: string }> {
+  const labels = new Map(listSourceRegistry().map((entry) => [entry.id, entry.name]));
+  labels.set("manual", "Manual");
+  labels.set("legacy_recommendation", "Earlier recommendation");
+  labels.set("fixture_catalog", "Fictional startup catalog");
+  const ids = new Set<string>([
+    ...labels.keys(),
+    ...leads.map((lead) => lead.source).filter((value): value is string => Boolean(value)),
+    ...shortlist.map((item) => item.recommendation.source),
+    ...jobs.map((job) => job.source),
+  ]);
+  return [...ids]
+    .map((id) => ({ id, label: labels.get(id) ?? sourceLabel(id) }))
+    .sort((left, right) => left.label.localeCompare(right.label));
 }
 
 function parseRole(value: string | null): string | undefined {
@@ -172,8 +258,16 @@ function renderPage(input: {
   addedOn: string;
   status: JobStatusFilter;
   role: string;
+  fit: string;
+  review: string;
+  company: string;
+  source: string;
   jobs: StoredJob[];
   shortlist: ShortlistItem[];
+  leads: ReturnType<typeof listReviewQueue>;
+  sourceFailures: ReturnType<typeof listSourceFailures>;
+  sources: Array<{ id: string; label: string }>;
+  sourceEntry: ReturnType<typeof listSourceRegistry>[number] | null;
   dates: string[];
 }): string {
   const groups = titleFamilies
@@ -208,10 +302,25 @@ function renderPage(input: {
     form.reset { margin-left: auto; }
     label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); }
     select, button { font: inherit; color: var(--ink); }
-    select { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+    select, input[type="text"] { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+    button, .link, select, a { cursor: pointer; }
     button, .link { border: 0; background: var(--accent); color: white; border-radius: 999px; padding: 8px 14px; text-decoration: none; }
     button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
     button.reset { font-size: 0.75rem; padding: 3px 8px; }
+    button:disabled, .link[aria-busy="true"] { cursor: wait; opacity: 0.75; }
+    .intro, .hint { max-width: 68ch; }
+    .loading {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      margin: 0 0 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: #efe4d4;
+      color: var(--ink);
+    }
+    body.is-loading .loading { display: block; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     article { padding: 16px 16px 12px; margin: 0 0 12px; }
     article h3 { margin: 0 0 4px; font-size: 1.15rem; }
@@ -225,9 +334,11 @@ function renderPage(input: {
 <body>
   <main>
     <h1>Career Radar</h1>
+    <p class="intro">Company leads are the startups and other companies being tracked, including networking leads with no confirmed opening. Shortlist is the smaller set of saved roles worth a closer look. Feed is every other matching role from the last 48 hours. Picking a source filters all three lists. Job-board roles show in Shortlist and Feed.</p>
+    <div class="loading" id="loading" role="status" aria-live="polite">Loading…</div>
     ${input.notice ? `<p>${escapeHtml(input.notice)}</p>` : ""}
     <div class="toolbar">
-    <form class="filters" method="get" action="/">
+    <form class="filters" method="get" action="/" id="filters">
       <input type="hidden" name="refresh" value="0">
       <label>Role
         <select name="role">
@@ -261,38 +372,217 @@ function renderPage(input: {
             .join("")}
         </select>
       </label>
-      <button type="submit">Filter</button>
-      <a class="link" href="/">Refresh board</a>
+      <label>Company
+        <input type="text" name="company" value="${escapeHtml(input.company)}" placeholder="Company name">
+      </label>
+      <label>Source
+        <select name="source">
+          <option value="">All sources</option>
+          ${input.sources
+            .map(
+              (value) =>
+                `<option value="${escapeHtml(value.id)}"${value.id === input.source ? " selected" : ""}>${escapeHtml(value.label)}</option>`,
+            )
+            .join("")}
+        </select>
+      </label>
+      <label>Fit
+        <select name="fit">
+          <option value="">All fits</option>
+          ${["strong", "potential", "low", "insufficient_evidence"]
+            .map(
+              (value) =>
+                `<option value="${value}"${value === input.fit ? " selected" : ""}>${value.replaceAll("_", " ")}</option>`,
+            )
+            .join("")}
+        </select>
+      </label>
+      <label>Review
+        <select name="review">
+          <option value="">All review states</option>
+          ${["new", "shortlisted", "dismissed"]
+            .map(
+              (value) =>
+                `<option value="${value}"${value === input.review ? " selected" : ""}>${value}</option>`,
+            )
+            .join("")}
+        </select>
+      </label>
+      <button type="submit" id="filter-button">Filter</button>
+      <a class="link" href="/" id="refresh-board">Refresh board</a>
     </form>
     <form class="reset" method="post" action="/reset">
       <button class="secondary reset" type="submit">Reset demo</button>
     </form>
     </div>
+    <p class="hint">Role, date, status, company, and source filter the job lists. Fit and review filter company leads. Changing a dropdown applies the filter immediately.</p>
     <p class="counts">${input.shortlist.length} on the shortlist. ${input.jobs.length} more in the feed. ${waiting} waiting. ${applied} applied.</p>
     <section>
+      <h2>Source checks</h2>
+      ${
+        input.sourceFailures.length === 0
+          ? "<p>No source failures recorded. An empty lead list is not treated as a source failure.</p>"
+          : `<ul class="notes">${input.sourceFailures
+              .map(
+                (failure) =>
+                  `<li>${escapeHtml(failure.name)} · ${escapeHtml(failure.status)}${failure.lastCheck ? ` · ${escapeHtml(failure.lastCheck.slice(0, 10))}` : ""}${failure.failureReason ? ` · ${escapeHtml(failure.failureReason)}` : ""}</li>`,
+              )
+              .join("")}</ul>`
+      }
+    </section>
+    <section>
+      <h2>Company leads</h2>
+      <p class="hint">These are companies, not the full job feed. A company can have jobs attached, or stay here as a networking lead.</p>
+      ${
+        input.leads.length === 0
+          ? `<p>${escapeHtml(emptyLeadMessage(input.source, input.sourceEntry))}</p>`
+          : input.leads.map((lead) => renderLead(lead)).join("")
+      }
+    </section>
+    <section>
       <h2>Shortlist</h2>
+      <p class="hint">Roles saved for review, with the fit and the gap.</p>
       ${
         input.shortlist.length === 0
-          ? "<p>No recommendations yet. Assign Job Discovery a review in Paperclip, then refresh this page.</p>"
+          ? `<p>${escapeHtml(emptyJobMessage("shortlist", input.source, input.sourceEntry))}</p>`
           : input.shortlist.map((item) => renderShortlistItem(item, input)).join("")
       }
     </section>
     <section>
       <h2>Feed</h2>
+      <p class="hint">Other matching roles from Jobicy and Remotive in the last 48 hours.</p>
     ${
       groups.length === 0
-        ? "<p>No other roles match these filters. Refresh the board, or pick another date added.</p>"
+        ? `<p>${escapeHtml(emptyJobMessage("feed", input.source, input.sourceEntry))}</p>`
         : groups.map((group) => renderGroup(group.name, group.jobs, input)).join("")
     }
     </section>
   </main>
+  <script>
+    const loading = document.getElementById("loading");
+    const filterForm = document.getElementById("filters");
+    const filterButton = document.getElementById("filter-button");
+    const refreshBoard = document.getElementById("refresh-board");
+    function showLoading(message) {
+      document.body.classList.add("is-loading");
+      if (loading) loading.textContent = message;
+      if (filterButton) {
+        filterButton.disabled = true;
+        filterButton.textContent = "Filtering…";
+      }
+    }
+    if (filterForm) {
+      filterForm.addEventListener("submit", () => showLoading("Applying filters…"));
+      for (const field of filterForm.querySelectorAll("select")) {
+        field.addEventListener("change", () => filterForm.requestSubmit());
+      }
+    }
+    if (refreshBoard) {
+      refreshBoard.addEventListener("click", () => {
+        showLoading("Refreshing Jobicy and Remotive…");
+        refreshBoard.setAttribute("aria-busy", "true");
+      });
+    }
+  </script>
 </body>
 </html>`;
 }
 
+function emptyLeadMessage(
+  source: string,
+  sourceEntry: ReturnType<typeof listSourceRegistry>[number] | null,
+): string {
+  if (!source) {
+    return "No company leads match these filters. Assign Startup Discovery a task in Paperclip, then refresh this page.";
+  }
+  if (sourceEntry?.status === "restricted" || sourceEntry?.status === "manual") {
+    return `No company leads from ${sourceEntry.name}. That source is ${sourceEntry.status}, so Career Radar does not import its jobs automatically.`;
+  }
+  if (source === "jobicy" || source === "remotive") {
+    return `No company leads from ${sourceEntry?.name ?? sourceLabel(source)}. Jobs from that board show in Shortlist and Feed.`;
+  }
+  return `No company leads from ${sourceEntry?.name ?? sourceLabel(source)}.`;
+}
+
+function emptyJobMessage(
+  section: "shortlist" | "feed",
+  source: string,
+  sourceEntry: ReturnType<typeof listSourceRegistry>[number] | null,
+): string {
+  if (!source) {
+    return section === "shortlist"
+      ? "No recommendations match these filters. Assign Job Discovery a review in Paperclip, then refresh this page."
+      : "No other roles match these filters. Refresh the board, or pick another date added.";
+  }
+  if (sourceEntry?.status === "restricted" || sourceEntry?.status === "manual" || sourceEntry?.status === "deferred") {
+    return `No ${section} roles from ${sourceEntry.name}. That source is not imported automatically.`;
+  }
+  return `No ${section} roles from ${sourceEntry?.name ?? sourceLabel(source)}.`;
+}
+
+function payLabel(value: string | null): string {
+  if (!value) {
+    return "Pay unknown";
+  }
+  try {
+    const parsed = JSON.parse(value) as { summary?: unknown };
+    if (typeof parsed.summary === "string" && parsed.summary.trim().length > 0) {
+      return parsed.summary.trim();
+    }
+  } catch {
+    return value;
+  }
+  return value;
+}
+
+function renderLead(lead: ReturnType<typeof listReviewQueue>[number]): string {
+  const jobs = lead.jobs as Array<{ title: string | null; canonical_url: string | null; compensation: string | null }>;
+  const contacts = lead.contacts as Array<{ name: string; role: string | null; profile_url: string | null; business_email: string | null }>;
+  const drafts = lead.drafts as Array<{ channel: string; body: string; review_status: string }>;
+  const activities = lead.activities as Array<{ kind: string; status: string; created_at: string }>;
+  return `<article>
+        <div class="row">
+          <div>
+            <h3>${escapeHtml(String(lead.name))}</h3>
+            <p class="meta">${escapeHtml(String(lead.leadKind))} lead · ${escapeHtml(String(lead.industry ?? "Industry unknown"))} · ${escapeHtml(String(lead.stage ?? "Stage unknown"))} · ${escapeHtml(lead.source ? sourceLabel(String(lead.source)) : "Source unknown")} · ${escapeHtml(String(lead.review_status))}</p>
+          </div>
+          ${lead.careers_url ? `<a href="${escapeHtml(String(lead.careers_url))}">Careers</a>` : ""}
+        </div>
+        <ul class="notes">
+          <li>Fit: ${escapeHtml(String(lead.fit_category ?? "unassessed"))}. ${escapeHtml(String(lead.fit_rationale ?? ""))}</li>
+          <li>Unknowns: ${escapeHtml(String(lead.unknowns ?? "None recorded."))}</li>
+          <li>Last checked: ${escapeHtml(String(lead.last_checked_at ?? lead.updated_at).slice(0, 10))}</li>
+          ${jobs.map((job) => `<li>Job: ${escapeHtml(job.title ?? "Untitled")} ${job.canonical_url ? `<a href="${escapeHtml(job.canonical_url)}">Open</a>` : ""} ${escapeHtml(payLabel(job.compensation))}</li>`).join("")}
+          ${contacts.map((contact) => `<li>Contact: ${escapeHtml(contact.name)}${contact.role ? `, ${escapeHtml(contact.role)}` : ""}${contact.profile_url ? ` · <a href="${escapeHtml(contact.profile_url)}">Profile</a>` : ""}${contact.business_email ? ` · ${escapeHtml(contact.business_email)}` : " · Email unknown"}</li>`).join("")}
+          ${activities[0] ? `<li>Last activity: ${escapeHtml(activities[0].kind)} · ${escapeHtml(activities[0].status)} · ${escapeHtml(activities[0].created_at.slice(0, 10))}</li>` : ""}
+        </ul>
+        ${drafts
+          .map(
+            (draft) => `<label>Draft (${escapeHtml(draft.channel)}, ${escapeHtml(draft.review_status)})
+              <textarea readonly rows="4" style="width:100%">${escapeHtml(draft.body)}</textarea>
+            </label>`,
+          )
+          .join("")}
+        <form class="actions" method="post" action="/activity">
+          <input type="hidden" name="companyId" value="${escapeHtml(String(lead.id))}">
+          <input type="hidden" name="kind" value="outreach">
+          <input type="hidden" name="status" value="sent_manually">
+          <button class="secondary" type="submit">Record manual outreach</button>
+        </form>
+      </article>`;
+}
+
 function renderShortlistItem(
   item: ShortlistItem,
-  filters: { addedOn: string; status: JobStatusFilter; role: string },
+  filters: {
+    addedOn: string;
+    status: JobStatusFilter;
+    role: string;
+    company: string;
+    source: string;
+    fit: string;
+    review: string;
+  },
 ): string {
   const recommendation = item.recommendation;
   const job = item.job;
@@ -332,7 +622,15 @@ function renderShortlistItem(
 function renderGroup(
   name: string,
   jobs: StoredJob[],
-  filters: { addedOn: string; status: JobStatusFilter; role: string },
+  filters: {
+    addedOn: string;
+    status: JobStatusFilter;
+    role: string;
+    company: string;
+    source: string;
+    fit: string;
+    review: string;
+  },
 ): string {
   return `<section><h2>${escapeHtml(name)}</h2>${jobs
     .map((job) => {
@@ -368,10 +666,22 @@ function renderGroup(
     .join("")}</section>`;
 }
 
-function hiddenFilters(filters: { addedOn: string; status: JobStatusFilter; role: string }): string {
+function hiddenFilters(filters: {
+  addedOn: string;
+  status: JobStatusFilter;
+  role: string;
+  company: string;
+  source: string;
+  fit: string;
+  review: string;
+}): string {
   return `<input type="hidden" name="added" value="${escapeHtml(filters.addedOn)}">
           <input type="hidden" name="status" value="${escapeHtml(filters.status)}">
-          <input type="hidden" name="role" value="${escapeHtml(filters.role)}">`;
+          <input type="hidden" name="role" value="${escapeHtml(filters.role)}">
+          <input type="hidden" name="company" value="${escapeHtml(filters.company)}">
+          <input type="hidden" name="source" value="${escapeHtml(filters.source)}">
+          <input type="hidden" name="fit" value="${escapeHtml(filters.fit)}">
+          <input type="hidden" name="review" value="${escapeHtml(filters.review)}">`;
 }
 
 function sourceLabel(source: string): string {
@@ -380,6 +690,15 @@ function sourceLabel(source: string): string {
   }
   if (source === "jobicy") {
     return "Jobicy";
+  }
+  if (source === "hackernews") {
+    return "Hacker News Who's Hiring";
+  }
+  if (source === "manual") {
+    return "Manual";
+  }
+  if (source === "legacy_recommendation") {
+    return "Earlier recommendation";
   }
   return source;
 }

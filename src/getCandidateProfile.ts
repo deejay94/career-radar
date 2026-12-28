@@ -26,6 +26,9 @@ const candidateProfileSchema = z.strictObject({
     workplace: nonEmptyString,
     location: nonEmptyString,
     minimumBasePay: z.number().int().nonnegative().optional(),
+    companyStages: z.array(nonEmptyString).optional(),
+    employeeRange: nonEmptyString.optional(),
+    industries: z.array(nonEmptyString).optional(),
   }),
   evidence: z.array(evidenceSchema).min(1),
 });

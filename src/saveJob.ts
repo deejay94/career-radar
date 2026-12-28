@@ -37,6 +37,7 @@ export const saveJobInputSchema = z.strictObject({
   listing: listingSchema,
   fit: nonEmptyString,
   gaps: nonEmptyString,
+  companyId: z.number().int().positive().optional(),
 });
 
 type SaveJobInputParsed = z.infer<typeof saveJobInputSchema>;
@@ -135,6 +136,10 @@ function openDatabase(databasePath: string): DatabaseSync {
         gaps TEXT NOT NULL
       )
     `);
+    const columns = db.prepare("PRAGMA table_info(recommendations)").all() as { name: string }[];
+    if (!columns.some((column) => column.name === "company_id")) {
+      db.exec("ALTER TABLE recommendations ADD COLUMN company_id INTEGER");
+    }
   } catch {
     db.close();
     throw new SaveJobError("Recommendation database could not be opened.");
@@ -158,8 +163,8 @@ function insertRecommendation(db: DatabaseSync, input: SaveJobInputParsed): Save
       `
       INSERT INTO recommendations (
         job_key, source, company, title, location, workplace_type,
-        description, posting_url, reported_pay, fit, gaps
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        description, posting_url, reported_pay, fit, gaps, company_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(job_key) DO NOTHING
     `,
     )
@@ -175,6 +180,7 @@ function insertRecommendation(db: DatabaseSync, input: SaveJobInputParsed): Save
       listing.reportedPay === undefined ? null : JSON.stringify(listing.reportedPay),
       input.fit,
       input.gaps,
+      input.companyId ?? null,
     );
 
   if (Number(inserted.changes) === 1) {
@@ -186,6 +192,12 @@ function insertRecommendation(db: DatabaseSync, input: SaveJobInputParsed): Save
     | undefined;
   if (!existing) {
     throw new SaveJobError("Recommendation could not be saved.");
+  }
+  if (input.companyId) {
+    db.prepare("UPDATE recommendations SET company_id = COALESCE(company_id, ?) WHERE id = ?").run(
+      input.companyId,
+      rowId(existing.id),
+    );
   }
   return { id: rowId(existing.id), status: "already_saved" };
 }

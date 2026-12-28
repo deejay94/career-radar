@@ -8,14 +8,17 @@
 
 | Content | Count |
 |---------|-------|
-| Agents | 1 |
-| Tasks | 1 |
+| Agents | 4 |
+| Tasks | 5 |
 
 ### Agents
 
 | Agent | Role | Reports To |
 |-------|------|------------|
+| Startup Discovery | general | — |
 | Job Discovery | general | — |
+| Contact Research | general | — |
+| Outreach Strategist | general | — |
 
 ## Getting Started
 

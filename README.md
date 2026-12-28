@@ -1,6 +1,6 @@
 # Career Radar
 
-Career Radar is a job-discovery app. It collects recent openings from Jobicy and Remotive, and a Paperclip agent reviews those openings against a profile. The homepage shows the agent's shortlist and the rest of the matching feed.
+Career Radar is a startup-first job discovery and outreach system. It keeps the existing Jobicy and Remotive feed, and adds company leads, contacts, and reviewable outreach drafts. Paperclip agents use MCP tools to research and persist findings. Nothing is applied to or sent automatically.
 
 Demo: [https://career-radar-production-5604772e.up.railway.app/](https://career-radar-production-5604772e.up.railway.app/)
 
@@ -8,7 +8,7 @@ Neither path applies to jobs or contacts employers.
 
 ## What it does
 
-The homepage at [https://career-radar-production-5604772e.up.railway.app/](https://career-radar-production-5604772e.up.railway.app/) has two sections. **Shortlist** shows the roles Job Discovery saved, with the fit and the gap. **Feed** shows the other matching roles posted in the last 48 hours.
+The homepage has three review sections. **Company leads** shows persisted startups, including networking leads with no confirmed opening, plus contacts, drafts, last checked date, and recorded activity. Source failures are listed separately from an empty lead list. **Shortlist** shows the roles Job Discovery saved, with the fit and the gap. **Feed** shows the other matching roles posted in the last 48 hours. You can filter company leads by company, source, fit, and review status.
 
 A role is kept when it is remote or in the United States, including Washington, DC, and the title matches one of these families. Internships, designer titles, and roles whose location is only outside the United States are left out. A listed salary under the preferred minimum stays on the page so you can still assess the role.
 
@@ -53,9 +53,18 @@ The MCP server speaks over stdio. An agent calls these tools. The server reads t
 
 | Tool | What it returns |
 | --- | --- |
-| `get_candidate_profile` | Target roles, workplace and location preferences, optional minimum base pay, and evidence of past work |
-| `search_jobs` | Recent roles from Jobicy and Remotive that match the watched titles and location. Optional title words must all appear in the title. `limit` caps the result |
-| `save_job` | Saves one listing once. A second save of the same job key returns `already_saved` and keeps the first fit and gaps |
+| `get_candidate_profile` | Target roles, workplace and location preferences, optional minimum base pay, company preferences, and evidence of past work |
+| `search_startups` | Saved companies, Hacker News Who's Hiring, and fictional catalog companies. Unknown stage, size, or funding stays null |
+| `get_company` | One persisted company and its evidence |
+| `save_company` | Saves one company by canonical domain. A second save returns `already_saved` |
+| `search_jobs` | Recent roles from Jobicy and Remotive. Optional title words and company name filter the result |
+| `search_company_jobs` | Company-specific openings from Jobicy, Remotive, Hacker News, and optional Greenhouse or Lever boards, with `confirmed_matching_openings`, `no_matching_openings`, or `incomplete` |
+| `save_job` | Saves one listing once. Optional `companyId` links the listing to a company |
+| `search_contacts` | Saved contacts, fictional catalog matches, or people listed on the company's public pages. Missing emails stay null |
+| `save_contact` | Saves a sourced professional contact. Personal emails are rejected |
+| `get_outreach_context` | Company, job, contact, and candidate evidence for a draft |
+| `save_outreach_draft` | Saves a draft as `pending_review`. Does not send messages |
+| `list_review_queue` | Company-first queue with jobs, contacts, drafts, and activity |
 
 Listings are treated as untrusted text. A failed board request is an error, not an empty result.
 
@@ -63,7 +72,7 @@ Listings are treated as untrusted text. A failed board request is an error, not 
 
 ![Paperclip assigns a review to Job Discovery, which saves a shortlist for the homepage](paperclip/images/job-discovery-flow.png)
 
-The exported company has one agent, **Job Discovery**. Its standing instructions are in [`paperclip/agents/job-discovery/AGENTS.md`](paperclip/agents/job-discovery/AGENTS.md):
+The exported company has four agents: **Startup Discovery**, **Job Discovery**, **Contact Research**, and **Outreach Strategist**. Job Discovery's standing instructions are in [`paperclip/agents/job-discovery/AGENTS.md`](paperclip/agents/job-discovery/AGENTS.md):
 
 - Use the profile and the listing. Do not invent qualifications.
 - Separate required qualifications from preferences.
@@ -122,13 +131,13 @@ Paperclip requires Node.js 24.11 or later. From this repository, with a local Pa
 npx paperclipai company import ./paperclip
 ```
 
-The import recreates the company, the Job Discovery agent, and the sample task. It does not start the Career Radar app. Point the agent's MCP config at the built server before assigning a discovery task.
+The import recreates the company, the four agents, and the sample tasks. It does not start the Career Radar app. Point each agent's MCP config at the built server before assigning a discovery task. Recurring runs stay off until you approve a schedule and budget.
 
 ## Data that stays local
 
 Git keeps the fictional profile and the Paperclip export. It does not keep:
 
-- `data/jobs.sqlite` and `data/recommendations.sqlite`
+- `data/jobs.sqlite`, `data/recommendations.sqlite`, and `data/radar.sqlite`
 - a real `profile.json`
 - credentials, `.env` files, or machine-local config
 - the live Paperclip instance under `~/.paperclip`

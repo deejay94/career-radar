@@ -1,0 +1,26 @@
+{
+  "label": "Fictional professional contacts for offline research. These people are not real.",
+  "fixture": true,
+  "contacts": [
+    {
+      "companyDomain": "lumenstack.example",
+      "name": "Avery Chen",
+      "role": "Co-founder and CTO",
+      "profileUrl": "https://lumenstack.example/team/avery-chen",
+      "businessEmail": null,
+      "verificationStatus": "unknown",
+      "sourceUrl": "https://lumenstack.example/team",
+      "observedAt": "2026-12-18"
+    },
+    {
+      "companyDomain": "harborclassroom.example",
+      "name": "Riley Okonkwo",
+      "role": "Founder",
+      "profileUrl": "https://harborclassroom.example/about/riley",
+      "businessEmail": "riley@harborclassroom.example",
+      "verificationStatus": "publicly_listed",
+      "sourceUrl": "https://harborclassroom.example/contact",
+      "observedAt": "2026-12-18"
+    }
+  ]
+}

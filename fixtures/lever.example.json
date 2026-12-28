@@ -1,0 +1,21 @@
+[
+  {
+    "id": "lv-201",
+    "text": "Product Engineer",
+    "hostedUrl": "https://jobs.lever.co/lumenstack/lv-201",
+    "createdAt": 1766068800000,
+    "workplaceType": "remote",
+    "descriptionPlain": "Build TypeScript developer tools. Compensation is not listed.",
+    "categories": { "location": "Remote, United States" }
+  },
+  {
+    "id": "lv-202",
+    "text": "Product Engineer",
+    "hostedUrl": "https://jobs.lever.co/lumenstack/lv-202",
+    "createdAt": 1766072400000,
+    "workplaceType": "hybrid",
+    "descriptionPlain": "A second Product Engineer opening on the same board.",
+    "categories": { "location": "Washington, DC" },
+    "salaryRange": { "currency": "USD", "interval": "year", "min": 160000, "max": 190000 }
+  }
+]

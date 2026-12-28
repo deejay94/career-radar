@@ -6,6 +6,7 @@ const nonEmptyString = z.string().min(1);
 
 export const searchQuerySchema = z.strictObject({
   titleTerms: z.array(nonEmptyString).optional(),
+  company: nonEmptyString.optional(),
   limit: z.number().int().positive(),
 });
 
@@ -26,6 +27,7 @@ export type JobListing = {
 
 export type JobSearchQuery = {
   titleTerms?: string[];
+  company?: string;
   limit: number;
 };
 
@@ -85,6 +87,13 @@ function titleMatches(title: string, titleTerms: string[]): boolean {
   return titleTerms.every((term) => haystack.includes(term.toLowerCase()));
 }
 
+function companyMatches(company: string, filter?: string): boolean {
+  if (!filter) {
+    return true;
+  }
+  return company.toLowerCase().includes(filter.toLowerCase());
+}
+
 function statusFromMessage(message: string): number | undefined {
   const match = message.match(/status (\d+)/);
   return match ? Number(match[1]) : undefined;
@@ -115,7 +124,8 @@ export async function searchJobs(
     .filter(
       (job) =>
         isDiscoverable(job.title, job.location) &&
-        titleMatches(job.title, titleTerms),
+        titleMatches(job.title, titleTerms) &&
+        companyMatches(job.company, parsedQuery.data.company),
     )
     .slice(0, parsedQuery.data.limit)
     .map((job) => {

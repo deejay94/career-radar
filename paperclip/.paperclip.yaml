@@ -1,5 +1,38 @@
 schema: "paperclip/v1"
 agents:
+  outreach-strategist:
+    role: "general"
+    capabilities: "Drafts reviewable outreach from sourced company, job, contact, and candidate evidence."
+    adapter:
+      config:
+        model: "auto"
+      runner: "legacy"
+      type: "cursor"
+    permissions:
+      canCreateAgents: false
+      canCreateSkills: false
+  contact-research:
+    role: "general"
+    capabilities: "Finds sourced professional contacts or marks research incomplete."
+    adapter:
+      config:
+        model: "auto"
+      runner: "legacy"
+      type: "cursor"
+    permissions:
+      canCreateAgents: false
+      canCreateSkills: false
+  startup-discovery:
+    role: "general"
+    capabilities: "Finds sourced startups, records unknowns, and saves qualified companies for later job matching."
+    adapter:
+      config:
+        model: "auto"
+      runner: "legacy"
+      type: "cursor"
+    permissions:
+      canCreateAgents: false
+      canCreateSkills: false
   job-discovery:
     role: "general"
     capabilities: "Reviews assigned openings against verified experience and reports a shortlist on the task."
@@ -53,8 +86,35 @@ agents:
 schemaVersion: 7
 sidebar:
   agents:
+    - "startup-discovery"
     - "job-discovery"
+    - "contact-research"
+    - "outreach-strategist"
 tasks:
+  car-5:
+    createdAt: "2026-12-21T18:20:00.000Z"
+    identifier: "CAR-5"
+    priority: "medium"
+    status: "todo"
+    updatedAt: "2026-12-21T18:20:00.000Z"
+  car-4:
+    createdAt: "2026-12-21T18:15:00.000Z"
+    identifier: "CAR-4"
+    priority: "medium"
+    status: "todo"
+    updatedAt: "2026-12-21T18:15:00.000Z"
+  car-3:
+    createdAt: "2026-12-21T18:10:00.000Z"
+    identifier: "CAR-3"
+    priority: "medium"
+    status: "todo"
+    updatedAt: "2026-12-21T18:10:00.000Z"
+  car-2:
+    createdAt: "2026-12-21T18:00:00.000Z"
+    identifier: "CAR-2"
+    priority: "medium"
+    status: "todo"
+    updatedAt: "2026-12-21T18:00:00.000Z"
   car-1:
     comments:
       -

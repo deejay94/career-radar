@@ -10,7 +10,16 @@
   "preferences": {
     "workplace": "remote or Washington, DC hybrid",
     "location": "United States",
-    "minimumBasePay": 150000
+    "minimumBasePay": 150000,
+    "companyStages": ["Seed", "Series A", "Series B"],
+    "employeeRange": "10-100",
+    "industries": [
+      "AI",
+      "developer tools",
+      "B2B SaaS",
+      "enterprise software",
+      "education technology"
+    ]
   },
   "evidence": [
     {

@@ -50,6 +50,7 @@ describe("getCandidateProfile", () => {
 
     assert.equal(profile.targetRoles[0], "Software Engineer");
     assert.equal(profile.preferences.minimumBasePay, 150000);
+    assert.equal(profile.preferences.industries?.[0], "AI");
     assert.equal(profile.evidence[1]?.technologies[0], "Python");
     assert.equal(profile.evidence[1]?.setting, "personal");
   });
