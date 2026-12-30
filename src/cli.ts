@@ -10,8 +10,23 @@ import { describeJob, runJobDiscovery } from "./jobDiscovery.js";
 import { runStartupJobsDiscovery } from "./startupJobsDiscovery.js";
 import { STARTUP_JOBS_ATTRIBUTION } from "./startupJobs.js";
 import { runHnDiscovery } from "./hnDiscovery.js";
-import { renormalizeStoredJobs } from "./persistJobs.js";
+import { listOpenJobs, renormalizeStoredJobs } from "./persistJobs.js";
 import { fetchYcOssHiringCompanies, selectHiringSample } from "./ycOss.js";
+import { DEFAULT_QUALIFY_SEARCH_BUDGET, PHASE_3A_SAMPLE, runCompanyQualification } from "./companyEnrich.js";
+import {
+  CHECKPOINT_JOBS,
+  careerCategories,
+  compareCategoryOpportunities,
+  compareOpportunities,
+  DEFAULT_EVALUATION_BUDGET_USD,
+  evaluateJobs,
+  selectCheckpointJobs,
+  selectRemainingEvaluationJobs,
+  type EvaluatedJob,
+  type MatchReport,
+} from "./jobMatch.js";
+import { loadMatchingProfile } from "./matchingProfile.js";
+import { createLlmClient, loadLlmConfig } from "./llmClient.js";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const defaultCompanyList = join(repoRoot, "fixtures", "companies.manual.json");
@@ -281,6 +296,275 @@ async function printHnDiscovery(
   }
 }
 
+async function qualify(): Promise<void> {
+  const db = openDatabase();
+  try {
+    const ycCompanies = await fetchYcOssHiringCompanies();
+    const searchBudget = Number(
+      argValue("--search-budget") ?? process.env.COMPANY_QUALIFY_SEARCH_BUDGET ?? DEFAULT_QUALIFY_SEARCH_BUDGET,
+    );
+    const searchClient = createSearchClientFromEnv();
+    const sampleOnly = process.argv.includes("--sample");
+    const report = await runCompanyQualification(db, {
+      ycCompanies,
+      searchClient,
+      searchBudget: Number.isFinite(searchBudget) ? searchBudget : DEFAULT_QUALIFY_SEARCH_BUDGET,
+      refresh: process.argv.includes("--refresh"),
+      qualifyAll: !sampleOnly,
+      sampleNames: sampleOnly ? [...PHASE_3A_SAMPLE] : undefined,
+    });
+
+    console.log(sampleOnly ? "Phase 3A company qualification sample" : "Company qualification");
+    console.log(
+      `Repaired HN jobs: ${report.repairedHnJobs}. Relinked jobs: ${report.relinkedJobs}. Companies created: ${report.companiesCreated}.`,
+    );
+    console.log(
+      `Research: ${report.researched} researched, ${report.cached} cached, ${report.websiteFetches} official website fetches.`,
+    );
+    console.log(
+      `Brave Search: requests ${report.searchRequests}, cache hits ${report.searchCacheHits}, estimated cost $${report.estimatedCostUsd.toFixed(3)}, budget ${Number.isFinite(searchBudget) ? searchBudget : DEFAULT_QUALIFY_SEARCH_BUDGET}.`,
+    );
+    console.log("");
+    for (const company of report.companies) {
+      console.log(`- ${company.name}`);
+      console.log(
+        `  classification: ${company.qualification} | type: ${company.companyType} | stage: ${company.fundingStage ?? "unknown"} (${company.fundingStageStatus}${company.historicalFundingStage ? `, historical ${company.historicalFundingStage}` : ""}) | size: ${company.employeeRange ?? company.employeeCount ?? "unknown"} | YC: ${company.ycAffiliation} | AI: ${company.buildsAiProducts == null ? "unknown" : company.buildsAiProducts ? "yes" : "no"} | confidence: ${company.confidence}`,
+      );
+      console.log(
+        `  field confidence: identity ${company.fieldConfidences.identity}, stage ${company.fieldConfidences.fundingStage}, headcount ${company.fieldConfidences.headcount}, type ${company.fieldConfidences.companyType}`,
+      );
+      console.log(`  website: ${company.website ?? "unknown"} | identity verified: ${company.identityVerified ? "yes" : "no"} | founded: ${company.foundingYear ?? "unknown"} | industry: ${company.industry ?? "unknown"}`);
+      console.log(`  hiring contact: ${company.hiringContact ?? "unknown"} | founder contact: ${company.founderContact ?? "unknown"}`);
+      console.log(`  evidence: ${company.evidence.map((item) => `${item.field}=${item.value} (${item.sourceUrl ?? "local"})`).join("; ") || "none"}`);
+      console.log(`  open roles: ${company.openRoles.map((role) => `${role.title} [${role.verificationStatus ?? "unspecified"}] ${role.url}`).join("; ") || "none"}`);
+      console.log(`  uncertainties: ${company.uncertainties.join("; ") || "none"}`);
+    }
+    if (report.errors.length > 0) {
+      console.log("");
+      console.log("Errors:");
+      for (const error of report.errors) {
+        console.log(`- ${error}`);
+      }
+    }
+  } finally {
+    db.close();
+  }
+}
+
+async function evaluate(): Promise<void> {
+  const db = openDatabase();
+  try {
+    const loaded = loadMatchingProfile();
+    const config = loadLlmConfig();
+    if (!config) {
+      throw new Error("LLM API key is not configured. Set LLM_API_KEY, OPENAI_API_KEY, or XAI_API_KEY.");
+    }
+    renormalizeStoredJobs(db);
+    const checkpointJobs = selectCheckpointJobs(db);
+    if (checkpointJobs.length !== CHECKPOINT_JOBS.length) {
+      throw new Error(`Expected ${CHECKPOINT_JOBS.length} checkpoint jobs, found ${checkpointJobs.length}.`);
+    }
+    const budgetUsd = Number(process.env.EVALUATION_BUDGET_USD ?? DEFAULT_EVALUATION_BUDGET_USD);
+    const client = createLlmClient(config);
+    const refresh = process.argv.includes("--refresh");
+    console.log("Phase 3B AI job matching");
+    console.log(`Profile source: ${loaded.source}. Model: ${config.model}. Budget: $${budgetUsd.toFixed(2)}.`);
+    const checkpoint = await evaluateJobs(db, {
+      client,
+      jobs: checkpointJobs,
+      profile: loaded.profile,
+      profileVersion: loaded.version,
+      refresh,
+      budgetUsd,
+    });
+    printCheckpointReport(db, checkpoint);
+    const checkpointPassed =
+      checkpoint.failed === 0 &&
+      checkpoint.jobs.every((item) => item.evaluation) &&
+      checkpoint.skippedForBudget === 0;
+    if (!checkpointPassed) {
+      console.log("");
+      console.log("Checkpoint evaluations did not all pass automated evidence validation. Remaining jobs were not scored.");
+      printUsageSummary(checkpoint);
+      return;
+    }
+
+    const remainingBudget = Math.max(0, budgetUsd - checkpoint.estimatedCostUsd);
+    const remainingJobs = selectRemainingEvaluationJobs(
+      db,
+      checkpointJobs.map((job) => job.id),
+    );
+    console.log("");
+    console.log(
+      `Checkpoint evidence validation passed. Scoring ${remainingJobs.length} remaining eligible or potentially eligible jobs with $${remainingBudget.toFixed(4)} left in the budget.`,
+    );
+    const remaining = await evaluateJobs(db, {
+      client,
+      jobs: remainingJobs,
+      profile: loaded.profile,
+      profileVersion: loaded.version,
+      refresh,
+      budgetUsd: remainingBudget,
+    });
+    printFullReport(combineReports(checkpoint, remaining, budgetUsd));
+  } finally {
+    db.close();
+  }
+}
+
+function printCheckpointReport(db: ReturnType<typeof openDatabase>, report: MatchReport): void {
+  console.log(
+    `Checkpoint evaluations: ${report.evaluated} new, ${report.cached} cached, ${report.failed} failed. Estimated model cost $${report.estimatedCostUsd.toFixed(4)}.`,
+  );
+  for (const item of report.jobs) {
+    printEvaluatedJob(db, item);
+  }
+}
+
+function printFullReport(report: MatchReport): void {
+  const evaluated = report.jobs.filter((item) => item.evaluation);
+  const recommended = evaluated.filter((item) => item.recommended).sort(compareOpportunities);
+  console.log("");
+  console.log("Evaluation report");
+  console.log(`Total jobs evaluated: ${evaluated.length}`);
+  console.log(`Cached evaluations: ${report.cached}`);
+  console.log(`Evaluation failures: ${report.failed}`);
+  console.log(`Skipped because the budget was reached: ${report.skippedForBudget}`);
+  console.log(`Budget reached: ${report.budgetReached ? "yes" : "no"}`);
+  printUsageSummary(report);
+
+  for (const category of [
+    ["fde", "Forward Deployed Engineer"],
+    ["product", "Product Engineer"],
+    ["ai", "Practical AI experience"],
+  ] as const) {
+    const categorySort = compareCategoryOpportunities(category[0]);
+    const matches = recommended
+      .filter((item) => careerCategories({ title: item.job.title, evaluation: item.evaluation }).includes(category[0]))
+      .sort(categorySort);
+    console.log("");
+    console.log(`Recommended ${category[1]} opportunities: ${matches.length}`);
+    for (const item of matches.slice(0, 10)) {
+      printRankedJob(item);
+    }
+    console.log(`Top 10 ${category[1]} opportunities:`);
+    const top = evaluated
+      .filter((item) => careerCategories({ title: item.job.title, evaluation: item.evaluation }).includes(category[0]))
+      .sort(categorySort)
+      .slice(0, 10);
+    for (const item of top) {
+      printRankedJob(item);
+    }
+  }
+
+  const startupMatches = recommended.filter(
+    (item) => item.companyQualification === "primary" || item.companyQualification === "likely_primary",
+  );
+  console.log("");
+  console.log(`Primary and Likely Primary startup matches: ${startupMatches.length}`);
+  for (const item of startupMatches.sort(compareOpportunities)) {
+    printRankedJob(item);
+  }
+
+  for (const workplace of ["remote", "hybrid", "onsite"] as const) {
+    const matches = recommended.filter((item) => item.job.remoteEligibility === workplace);
+    console.log("");
+    console.log(`${workplace} recommendations: ${matches.length}`);
+    for (const item of matches.sort(compareOpportunities).slice(0, 10)) {
+      printRankedJob(item);
+    }
+  }
+
+  const contracts = evaluated.filter((item) => item.job.employmentType === "contract").sort(compareOpportunities);
+  console.log("");
+  console.log(`Relevant contract opportunities: ${contracts.length}`);
+  for (const item of contracts.slice(0, 10)) {
+    printRankedJob(item);
+  }
+
+  const accessible = evaluated.filter((item) => !item.recommended).sort(compareOpportunities);
+  console.log("");
+  console.log(`Below-threshold opportunities still available: ${accessible.length}`);
+  for (const item of accessible.slice(0, 15)) {
+    printRankedJob(item);
+  }
+
+  const failures = report.jobs.filter((item) => item.error);
+  console.log("");
+  console.log(`Evaluation failures: ${failures.length}`);
+  for (const item of failures) {
+    console.log(`- ${item.job.companyName} | ${item.job.title}: ${item.error}`);
+  }
+}
+
+function printEvaluatedJob(db: ReturnType<typeof openDatabase>, item: EvaluatedJob): void {
+  const company = db.prepare("SELECT qualification, funding_stage, funding_stage_status, employee_range, company_type, confidence FROM companies WHERE id = ?").get(item.job.companyId) as
+    | Record<string, unknown>
+    | undefined;
+  console.log("");
+  console.log(`- ${item.job.companyName} | ${item.job.title}`);
+  console.log(`  url: ${item.job.canonicalUrl}`);
+  console.log(
+    `  eligibility: location ${item.job.locationEligibility}, employment ${item.job.employmentEligibility}, workplace ${item.job.remoteEligibility} (${item.workplacePreference}), verification ${item.job.verificationStatus ?? "unspecified"}`,
+  );
+  console.log(
+    `  company: ${company?.qualification ?? "unknown"} | type ${company?.company_type ?? "unknown"} | stage ${company?.funding_stage ?? "unknown"} (${company?.funding_stage_status ?? "unknown"}) | size ${company?.employee_range ?? "unknown"}`,
+  );
+  if (!item.evaluation) {
+    console.log(`  evaluation error: ${item.error}`);
+    return;
+  }
+  console.log(
+    `  scores: candidate fit ${item.evaluation.candidateFitScore}, FDE ${item.evaluation.fdeAlignmentScore}, product ${item.evaluation.productAlignmentScore}, AI ${item.evaluation.aiAlignmentScore}`,
+  );
+  console.log(`  default recommendation: ${item.recommended ? "yes" : "no"} (${item.recommendationReason})`);
+  console.log(`  still accessible as: ${item.accessReasons.join("; ")}`);
+  console.log(`  matching qualifications: ${item.evaluation.matchingQualifications.map((claim) => claim.claim).join("; ") || "none"}`);
+  console.log(
+    `  gaps: ${item.evaluation.qualificationGaps.map((gap) => `${gap.kind}: ${gap.claim}`).join("; ") || "none"}`,
+  );
+  console.log(`  transferable skills: ${item.evaluation.transferableSkills.map((claim) => claim.claim).join("; ") || "none"}`);
+  console.log(`  career benefits: ${item.evaluation.careerBenefits.map((claim) => claim.claim).join("; ") || "none"}`);
+  console.log(`  reasons to apply: ${item.evaluation.reasonsToApply.map((claim) => claim.claim).join("; ") || "none"}`);
+  console.log(`  concerns: ${item.evaluation.concerns.join("; ") || "none"}`);
+  console.log(`  eligibility flags: ${item.evaluation.eligibilityFlags.join("; ") || "none"}`);
+  console.log(
+    `  tokens: prompt ${item.usage.promptTokens ?? "unknown"}, completion ${item.usage.completionTokens ?? "unknown"}. Confidence: ${item.evaluation.confidence}. Cached: ${item.cached ? "yes" : "no"}. Cost: $${item.usage.estimatedCostUsd.toFixed(4)}.`,
+  );
+}
+
+function printRankedJob(item: EvaluatedJob): void {
+  if (!item.evaluation) {
+    return;
+  }
+  console.log(
+    `- ${item.job.companyName} | ${item.job.title} | fit ${item.evaluation.candidateFitScore} | FDE ${item.evaluation.fdeAlignmentScore} | product ${item.evaluation.productAlignmentScore} | AI ${item.evaluation.aiAlignmentScore} | ${item.job.remoteEligibility} | ${item.companyQualification ?? "unknown"} | ${item.recommended ? "recommended" : item.accessReasons.join(", ")}`,
+  );
+}
+
+function printUsageSummary(report: MatchReport): void {
+  console.log(
+    `Token usage: prompt ${report.promptTokens}, completion ${report.completionTokens}. Total API cost: $${report.estimatedCostUsd.toFixed(4)}.`,
+  );
+}
+
+function combineReports(checkpoint: MatchReport, remaining: MatchReport, budgetUsd: number): MatchReport {
+  return {
+    profileSource: checkpoint.profileSource,
+    model: checkpoint.model,
+    evaluated: checkpoint.evaluated + remaining.evaluated,
+    cached: checkpoint.cached + remaining.cached,
+    failed: checkpoint.failed + remaining.failed,
+    skippedForBudget: checkpoint.skippedForBudget + remaining.skippedForBudget,
+    budgetUsd,
+    budgetReached: checkpoint.budgetReached || remaining.budgetReached,
+    promptTokens: checkpoint.promptTokens + remaining.promptTokens,
+    completionTokens: checkpoint.completionTokens + remaining.completionTokens,
+    estimatedCostUsd: Number((checkpoint.estimatedCostUsd + remaining.estimatedCostUsd).toFixed(6)),
+    jobs: [...checkpoint.jobs, ...remaining.jobs],
+  };
+}
+
 async function jobSearch(): Promise<void> {
   const db = openDatabase();
   try {
@@ -373,9 +657,21 @@ if (command === "jobs") {
     console.error(message);
     process.exit(1);
   });
+} else if (command === "qualify") {
+  qualify().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : "Company qualification failed.";
+    console.error(message);
+    process.exit(1);
+  });
+} else if (command === "evaluate") {
+  evaluate().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : "Job evaluation failed.";
+    console.error(message);
+    process.exit(1);
+  });
 } else if (command !== "discover") {
   console.error(
-    "Usage: node dist/cli.js jobs|hn|job-search|discover [--brave] [--startup-jobs-only] [--from-cache] [--source yc-oss|manual] [--companies path] [--limit n] [--offset n] [--refresh]",
+    "Usage: node dist/cli.js jobs|hn|job-search|qualify|evaluate|discover [--brave] [--startup-jobs-only] [--from-cache] [--search-budget n] [--sample] [--source yc-oss|manual] [--companies path] [--limit n] [--offset n] [--refresh]",
   );
   process.exit(1);
 } else {

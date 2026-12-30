@@ -11,6 +11,8 @@
     "jobs": "tsc -p tsconfig.build.json && node dist/cli.js jobs",
     "job-search": "tsc -p tsconfig.build.json && node dist/cli.js job-search",
     "hn": "tsc -p tsconfig.build.json && node dist/cli.js hn",
+    "qualify": "tsc -p tsconfig.build.json && node dist/cli.js qualify",
+    "evaluate": "tsc -p tsconfig.build.json && node dist/cli.js evaluate",
     "start": "tsc -p tsconfig.build.json && node dist/web.js",
     "dashboard": "tsc -p tsconfig.build.json && node dist/web.js",
     "test": "tsc -p tsconfig.build.json && node --test src/*.test.ts",

@@ -7,7 +7,7 @@ import { openDatabase } from "../dist/db.js";
 import { loadDiscoveryConfig } from "../dist/discoveryConfig.js";
 import { runHnDiscovery } from "../dist/hnDiscovery.js";
 import { parseHnComment } from "../dist/hnParse.js";
-import { locationEligibility, normalizeJobFields } from "../dist/normalizeJob.js";
+import { locationEligibility, normalizeJobFields, workplacePreference } from "../dist/normalizeJob.js";
 import { listJobs, persistRetrievedJob, renormalizeStoredJobs } from "../dist/persistJobs.js";
 import { isRelevantEngineeringJob } from "../dist/roleRelevance.js";
 
@@ -42,6 +42,34 @@ describe("eligibility and relevance fixes", () => {
   it("treats explicit REMOTE (US) locations as eligible", () => {
     assert.equal(locationEligibility("REMOTE (US)", "remote"), "meets");
     assert.equal(locationEligibility("REMOTE (US only)", "remote"), "meets");
+  });
+
+  it("keeps Washington, DC metro on-site roles eligible and ranks them below remote", () => {
+    const onsite = normalizeJobFields({
+      title: "Forward Deployed Engineer",
+      location: "Washington D.C. or Boston",
+      workplaceType: "remote",
+      description: "Location: Boston, NYC, Washington DC (On-Site). This is a fully on-site position.",
+    });
+    assert.equal(onsite.remoteEligibility, "onsite");
+    assert.equal(onsite.locationEligibility, "meets");
+    const remote = workplacePreference("Remote, US", "remote");
+    const dcOnsite = workplacePreference(onsite.location, onsite.remoteEligibility);
+    const dcHybrid = workplacePreference("Washington, District of Columbia, United States", "hybrid");
+    assert.equal(dcOnsite.preference, "acceptable");
+    assert.equal(dcHybrid.preference, "acceptable");
+    assert.equal(remote.rank > dcHybrid.rank && dcHybrid.rank > dcOnsite.rank, true);
+  });
+
+  it("keeps remote roles with customer-site travel remote", () => {
+    const fields = normalizeJobFields({
+      title: "Forward Deployed Software Engineer",
+      location: "Washington, District of Columbia, United States",
+      workplaceType: "remote",
+      description: "Be embedded onsite at customer locations at least 50% of the time. Occasional customer travel is required.",
+    });
+    assert.equal(fields.remoteEligibility, "remote");
+    assert.equal(fields.locationEligibility, "meets");
   });
 
   it("does not treat a Menlo Park hybrid role as eligible because the description mentions DC", () => {

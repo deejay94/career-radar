@@ -2,7 +2,23 @@
 
 Career Radar finds job opportunities at small and early-stage startups and ranks them for Forward Deployed Engineer, Product Engineer, and practical AI engineering work. The product requirements are in [`Career-Radar-PRD.md`](Career-Radar-PRD.md).
 
-This repository is at Phase 2C. Discovery is multi-source, startup-focused, and job-first. Startup.jobs is the default primary source through its official REST API. Hacker News Who Is Hiring and Freelancer threads are read through the official Firebase API. Brave Search is supplemental. Permitted Greenhouse, Lever, and Ashby feeds still supply complete descriptions when a board URL is known. Company-first import and careers discovery remain available as an optional secondary source and do not run by default. Wellfound automation stays disabled. The earlier implementation is preserved on local branch `archive/pre-yc-reset-2026-12-28`.
+This repository is moving from the Phase 3B checkpoint into the Phase 4A dashboard MVP. Discovery is multi-source, startup-focused, and job-first. Company qualification uses stored jobs, official company websites, YC OSS metadata, and a bounded Brave Search budget. Job matching scores candidate fit, FDE alignment, Product Engineer alignment, and practical AI experience separately. Startup.jobs is the default primary source through its official REST API. Hacker News Who Is Hiring and Freelancer threads are read through the official Firebase API. Brave Search is supplemental. Permitted Greenhouse, Lever, and Ashby feeds still supply complete descriptions when a board URL is known. Company-first import and careers discovery remain available as an optional secondary source and do not run by default. Wellfound automation stays disabled. The earlier implementation is preserved on local branch `archive/pre-yc-reset-2026-12-28`.
+
+## Roadmap
+
+Completed through Phase 3B: discovery, company qualification, and stored job evaluations.
+
+Current MVP:
+- Phase 4A: local dashboard with FDE, Product Engineer, and AI Experience tabs, ranked cards, filters, shared application status, and source-compliant application links.
+
+Later, not part of the current MVP:
+- Phase 4F: Target Startups tab with a prioritized list of 10 unique startups for proactive outreach.
+- Phase 4G: company-level Outreach Pipeline, separate from job application tracking. No automated message sending.
+- Phase 5: MCP tools.
+- Phase 6: Paperclip orchestration.
+- Phase 7: reliability and expansion, including optional later contact discovery, outreach drafts, and follow-up reminders.
+
+The data model already reserves company-level target and outreach records so those later phases can preserve history across discovery runs without changing job application state.
 
 ## What works now
 
@@ -18,6 +34,11 @@ This repository is at Phase 2C. Discovery is multi-source, startup-focused, and 
 | `src/startupJobsDiscovery.ts` | Default Startup.jobs job discovery, refresh, and seven-day deletion |
 | `src/hnApi.ts` | Official Hacker News Firebase API client |
 | `src/hnDiscovery.ts` | Who Is Hiring and Freelancer thread discovery |
+| `src/companyEnrich.ts` | Company intelligence, canonical records, and qualification |
+| `src/jobMatch.ts` | Structured AI job matching, caching, and recommendation rules |
+| `src/web.ts` | Phase 4A local dashboard for ranked job tabs and application status |
+| `src/dashboardData.ts` | Loads stored evaluations into dashboard cards |
+| `src/applicationState.ts` | Shared save, apply, and dismiss status for jobs |
 | `src/retrieveJob.ts` | Retrieves complete postings from Greenhouse, Lever, Ashby, or public job pages |
 | `src/db.ts` | SQLite store at `data/career-radar.sqlite` |
 | `fixtures/companies.manual.json` | Manual fallback sample |
@@ -26,7 +47,13 @@ This repository is at Phase 2C. Discovery is multi-source, startup-focused, and 
 | `src/leverJobs.ts` | Lever postings adapter |
 | `src/ashbyJobs.ts` | Ashby public job posting adapter |
 
-Scoring, the dashboard, MCP tools, and Paperclip agents are later phases.
+The Phase 4A dashboard reads stored jobs and evaluations. MCP tools, Paperclip agents, Target Startups, and the Outreach Pipeline are later phases.
+
+```bash
+pnpm dashboard
+```
+
+Open `http://127.0.0.1:8787`. The MVP shows ranked FDE, Product Engineer, and AI Experience tabs. Target Startups and outreach tracking are not part of this MVP.
 
 ## Run it
 
@@ -40,6 +67,18 @@ pnpm jobs
 ```
 
 `pnpm jobs` runs Startup.jobs discovery, then Hacker News discovery, stores listings, and refreshes or deletes Startup.jobs content within seven days. Repeat runs deduplicate jobs and do not close a posting after a failed fetch. Copy `.env.example` to `.env` and set `STARTUP_JOBS_API_KEY`. Create a free key at [startup.jobs/account/api_keys](https://startup.jobs/account/api_keys). Search criteria and budgets stay configurable through environment variables.
+
+Company qualification for the existing database, prioritizing location-eligible jobs:
+
+```bash
+pnpm qualify -- --search-budget 30
+```
+
+Phase 3B job matching reevaluates Taskade, Sluicebox, Osean Labs, Thinkwell, and Belisar, then scores the remaining eligible and potentially eligible jobs if those checkpoint evaluations pass evidence validation. The default evaluation budget is $1. Cached evaluations are reused when the profile, rubric, model, and job content have not changed.
+
+```bash
+pnpm evaluate
+```
 
 Hacker News can also run on its own:
 

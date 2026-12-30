@@ -246,6 +246,172 @@ export function migrateDatabase(db: DatabaseSync): void {
       throw error;
     }
   }
+
+  if (!applied.has("006_company_intelligence")) {
+    db.exec("BEGIN");
+    try {
+      db.exec(`
+        ALTER TABLE companies ADD COLUMN description TEXT;
+        ALTER TABLE companies ADD COLUMN company_type TEXT;
+        ALTER TABLE companies ADD COLUMN funding_stage TEXT;
+        ALTER TABLE companies ADD COLUMN employee_range TEXT;
+        ALTER TABLE companies ADD COLUMN founding_year INTEGER;
+        ALTER TABLE companies ADD COLUMN yc_affiliation TEXT;
+        ALTER TABLE companies ADD COLUMN builds_ai_products INTEGER;
+        ALTER TABLE companies ADD COLUMN founder_contact TEXT;
+        ALTER TABLE companies ADD COLUMN hiring_contact TEXT;
+        ALTER TABLE companies ADD COLUMN qualification TEXT;
+        ALTER TABLE companies ADD COLUMN confidence TEXT;
+        ALTER TABLE companies ADD COLUMN evidence_json TEXT;
+        ALTER TABLE companies ADD COLUMN last_verified TEXT;
+        ALTER TABLE companies ADD COLUMN canonical_id INTEGER;
+
+        CREATE TABLE IF NOT EXISTS company_evidence (
+          id INTEGER PRIMARY KEY,
+          company_id INTEGER NOT NULL REFERENCES companies(id),
+          field TEXT NOT NULL,
+          value TEXT,
+          source_url TEXT,
+          excerpt TEXT,
+          confidence TEXT NOT NULL,
+          verified_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS company_research_cache (
+          company_key TEXT PRIMARY KEY,
+          company_id INTEGER,
+          researched_at TEXT NOT NULL,
+          payload_json TEXT NOT NULL
+        );
+      `);
+      db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+        "006_company_intelligence",
+        new Date().toISOString(),
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  if (!applied.has("007_qualification_confidence_and_evaluations")) {
+    db.exec("BEGIN");
+    try {
+      db.exec(`
+        ALTER TABLE companies ADD COLUMN funding_stage_status TEXT;
+        ALTER TABLE companies ADD COLUMN historical_funding_stage TEXT;
+        ALTER TABLE companies ADD COLUMN identity_confidence TEXT;
+        ALTER TABLE companies ADD COLUMN stage_confidence TEXT;
+        ALTER TABLE companies ADD COLUMN headcount_confidence TEXT;
+        ALTER TABLE companies ADD COLUMN type_confidence TEXT;
+        ALTER TABLE companies ADD COLUMN identity_verified INTEGER;
+
+        CREATE TABLE IF NOT EXISTS job_evaluations (
+          id INTEGER PRIMARY KEY,
+          job_id INTEGER NOT NULL REFERENCES jobs(id),
+          profile_version TEXT NOT NULL,
+          rubric_version TEXT NOT NULL,
+          model TEXT NOT NULL,
+          content_hash TEXT NOT NULL,
+          candidate_fit INTEGER,
+          fde_alignment INTEGER,
+          product_alignment INTEGER,
+          ai_alignment INTEGER,
+          evaluation_json TEXT NOT NULL,
+          prompt_tokens INTEGER,
+          completion_tokens INTEGER,
+          estimated_cost_usd REAL NOT NULL,
+          evaluated_at TEXT NOT NULL,
+          UNIQUE(job_id, profile_version, rubric_version, model, content_hash)
+        );
+
+        CREATE TABLE IF NOT EXISTS llm_usage (
+          id INTEGER PRIMARY KEY,
+          provider TEXT NOT NULL,
+          model TEXT NOT NULL,
+          purpose TEXT NOT NULL,
+          prompt_tokens INTEGER,
+          completion_tokens INTEGER,
+          estimated_cost_usd REAL NOT NULL,
+          requested_at TEXT NOT NULL
+        );
+      `);
+      db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+        "007_qualification_confidence_and_evaluations",
+        new Date().toISOString(),
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  if (!applied.has("008_application_targets_and_outreach")) {
+    db.exec("BEGIN");
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS application_state (
+          job_id INTEGER PRIMARY KEY REFERENCES jobs(id),
+          status TEXT NOT NULL,
+          notes TEXT,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS target_startups (
+          id INTEGER PRIMARY KEY,
+          company_id INTEGER NOT NULL REFERENCES companies(id),
+          rank INTEGER,
+          pinned INTEGER NOT NULL DEFAULT 0,
+          selection_source TEXT NOT NULL,
+          queue_status TEXT NOT NULL,
+          recommendation_reason TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE(company_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS company_outreach (
+          company_id INTEGER PRIMARY KEY REFERENCES companies(id),
+          status TEXT NOT NULL,
+          moved_from_targets_at TEXT,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS outreach_contacts (
+          id INTEGER PRIMARY KEY,
+          company_id INTEGER NOT NULL REFERENCES companies(id),
+          name TEXT,
+          title TEXT,
+          contact_info TEXT,
+          profile_url TEXT,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS outreach_interactions (
+          id INTEGER PRIMARY KEY,
+          company_id INTEGER NOT NULL REFERENCES companies(id),
+          contact_id INTEGER REFERENCES outreach_contacts(id),
+          job_id INTEGER REFERENCES jobs(id),
+          channel TEXT NOT NULL,
+          contacted_at TEXT,
+          message_or_notes TEXT,
+          response_status TEXT,
+          next_follow_up_on TEXT,
+          created_at TEXT NOT NULL
+        );
+      `);
+      db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+        "008_application_targets_and_outreach",
+        new Date().toISOString(),
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
 }
 
 export function rowId(value: number | bigint, message: string): number {

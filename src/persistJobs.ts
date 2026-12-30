@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { canonicalDomain } from "./canonicalDomain.js";
+import { officialCompanyWebsite, resolveCanonicalCompany } from "./companyIdentity.js";
+import { sanitizeStoredContacts } from "./contacts.js";
 import { rowId } from "./db.js";
 import type { CompanyInput } from "./importCompanies.js";
 import { matchYcCompany } from "./jobSearch.js";
@@ -13,18 +15,6 @@ import {
   type YcAffiliation,
 } from "./normalizeJob.js";
 import type { RetrievedJob } from "./retrieveJob.js";
-
-const SHARED_ATS_HOSTS = new Set([
-  "greenhouse.io",
-  "lever.co",
-  "ashbyhq.com",
-  "dover.com",
-  "workable.com",
-  "rippling.com",
-  "startup.jobs",
-  "ycombinator.com",
-  "algolia.com",
-]);
 
 export type StoredJob = {
   id: number;
@@ -139,6 +129,12 @@ export function persistRetrievedJob(
     },
     ycCompanies,
   );
+  const contacts = sanitizeStoredContacts(
+    `${retrieved.title} ${retrieved.description ?? ""} ${retrieved.applicationInstructions ?? ""}`,
+    retrieved.hiringContact ?? null,
+    retrieved.founderContact ?? null,
+  );
+  retrieved = { ...retrieved, hiringContact: contacts.hiringContact, founderContact: contacts.founderContact };
   const companyId = upsertDiscoveredCompany(db, retrieved, yc.ycCompany, now);
   storeCareerSource(db, companyId, retrieved, now);
 
@@ -339,50 +335,27 @@ function upsertDiscoveredCompany(
   }
 
   const website = officialWebsite(retrieved);
-  const domain = website ? canonicalDomain(website) : null;
-  if (domain) {
-    const byDomain = db.prepare("SELECT id FROM companies WHERE canonical_domain = ?").get(domain) as
-      | { id: number }
-      | undefined;
-    if (byDomain) {
-      db.prepare("UPDATE companies SET name = ?, last_seen = ? WHERE id = ?").run(retrieved.companyName, now, byDomain.id);
-      return byDomain.id;
-    }
-  }
-
-  const source = retrieved.provider === "startup-jobs" ? "startup-jobs" : "discovered";
-  const sourceId = retrieved.provider && retrieved.boardId
-    ? `${retrieved.provider}:${retrieved.boardId}`
-    : retrieved.canonicalUrl;
-  const existing = db
-    .prepare("SELECT id FROM companies WHERE source = ? AND source_id = ?")
-    .get(source, sourceId) as { id: number } | undefined;
-  if (existing) {
-    db.prepare("UPDATE companies SET name = ?, last_seen = ? WHERE id = ?").run(retrieved.companyName, now, existing.id);
-    return existing.id;
-  }
-
-  const result = db
-    .prepare(
-      `INSERT INTO companies (
-         source, source_id, name, website, canonical_domain, yc_batch, industry, team_size, company_stage, location, hiring_hint, last_seen
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      source,
-      sourceId,
-      retrieved.companyName,
-      website,
-      domain,
-      ycCompany?.ycBatch ?? null,
-      null,
-      null,
-      retrieved.companyStage ?? null,
-      null,
-      null,
-      now,
-    );
-  return Number(result.lastInsertRowid);
+  const source =
+    retrieved.provider === "startup-jobs"
+      ? "startup-jobs"
+      : retrieved.provider === "hacker-news"
+        ? "hacker-news"
+        : "discovered";
+  const sourceId =
+    retrieved.provider === "startup-jobs" && retrieved.boardId
+      ? `startup-jobs:${retrieved.boardId}`
+      : website
+        ? `domain:${canonicalDomain(website)}`
+        : `${source}:${retrieved.companyName.toLowerCase().replace(/[^a-z0-9]+/g, "") || retrieved.canonicalUrl}`;
+  return resolveCanonicalCompany(db, {
+    name: retrieved.companyName,
+    website,
+    source,
+    sourceId,
+    ycBatch: ycCompany?.ycBatch ?? null,
+    companyStage: retrieved.companyStage ?? null,
+    now,
+  });
 }
 
 function storeCareerSource(db: DatabaseSync, companyId: number, retrieved: RetrievedJob, now: string): void {
@@ -417,16 +390,7 @@ function storeCareerSource(db: DatabaseSync, companyId: number, retrieved: Retri
 }
 
 function officialWebsite(retrieved: RetrievedJob): string | null {
-  const candidate = retrieved.companyWebsite?.trim() || retrieved.sourceUrl;
-  try {
-    const host = canonicalDomain(candidate);
-    if (!host || [...SHARED_ATS_HOSTS].some((item) => host === item || host.endsWith(`.${item}`))) {
-      return null;
-    }
-    return new URL(candidate).origin;
-  } catch {
-    return null;
-  }
+  return officialCompanyWebsite(retrieved.companyWebsite?.trim() || retrieved.sourceUrl);
 }
 
 function getJob(db: DatabaseSync, id: number): StoredJob {

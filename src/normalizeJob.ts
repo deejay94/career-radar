@@ -29,11 +29,19 @@ export type NormalizedJobFields = {
 const COMPLETE_DESCRIPTION_MIN = 280;
 
 export function htmlToText(value: string): string {
+  return htmlToMultilineText(value).replace(/\s+/g, " ").trim();
+}
+
+export function htmlToMultilineText(value: string): string {
   return decodeHtmlEntities(value)
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6])\b[^>]*>/gi, "\n")
+    .replace(/<p\b[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
     .trim();
 }
 
@@ -83,23 +91,62 @@ export function normalizeRemoteEligibility(
   location: string | null | undefined,
   description = "",
 ): RemoteEligibility {
+  const explicit = (location ?? "").toLowerCase();
+  const fallback = description.toLowerCase();
+  const locationRemote = /\b(remote|work from home|distributed)\b/.test(explicit);
+  const locationHybrid = /\bhybrid\b/.test(explicit);
+  const locationOnsite = hasExplicitOfficeOnsite(explicit);
+  const descriptionHybrid = /\bhybrid\b/.test(fallback);
+  const descriptionOnsite = hasExplicitOfficeOnsite(fallback);
+
+  if (locationHybrid) return "hybrid";
+  if (locationRemote) return "remote";
+  if (locationOnsite) return "onsite";
+  if (descriptionHybrid && !locationRemote) return "hybrid";
+  if (descriptionOnsite && !locationRemote) return "onsite";
+
   const workplace = (workplaceType ?? "").toLowerCase();
   if (workplace.includes("hybrid")) return "hybrid";
   if (workplace.includes("remote")) return "remote";
   if (workplace.includes("onsite") || workplace.includes("on-site") || workplace.includes("on site")) return "onsite";
 
-  const explicit = (location ?? "").toLowerCase();
-  if (explicit) {
-    if (/\bhybrid\b/.test(explicit)) return "hybrid";
-    if (/\b(remote|work from home|distributed)\b/.test(explicit)) return "remote";
-    if (/\b(on[- ]site|onsite|in[- ]office)\b/.test(explicit)) return "onsite";
-  }
-
-  const fallback = description.toLowerCase();
-  if (/\bhybrid\b/.test(fallback)) return "hybrid";
+  if (descriptionHybrid) return "hybrid";
   if (/\b(remote|work from home|distributed)\b/.test(fallback)) return "remote";
-  if (/\b(on[- ]site|onsite|in[- ]office)\b/.test(fallback)) return "onsite";
+  if (descriptionOnsite) return "onsite";
   return "unknown";
+}
+
+function hasExplicitOfficeOnsite(text: string): boolean {
+  return (
+    /\b(fully on[- ]site|this is (?:a |an )?(?:fully )?on[- ]site|on[- ]site (?:position|role|job)|office[- ]based)\b/.test(
+      text,
+    ) || /\([^)]*on[- ]site[^)]*\)/.test(text)
+  );
+}
+
+export type WorkplacePreference = "preferred" | "acceptable" | "ineligible" | "unknown";
+
+export function workplacePreference(
+  location: string | null,
+  remote: RemoteEligibility,
+): { preference: WorkplacePreference; rank: number } {
+  const eligibility = locationEligibility(location, remote);
+  if (eligibility === "does_not_meet") {
+    return { preference: "ineligible", rank: -1 };
+  }
+  if (remote === "remote" && eligibility === "meets") {
+    return { preference: "preferred", rank: 3 };
+  }
+  if (remote === "hybrid" && DC_AREA_PATTERN.test((location ?? "").toLowerCase())) {
+    return { preference: "acceptable", rank: 2 };
+  }
+  if (remote === "onsite" && DC_AREA_PATTERN.test((location ?? "").toLowerCase())) {
+    return { preference: "acceptable", rank: 1 };
+  }
+  if (eligibility === "meets" && remote === "unknown") {
+    return { preference: "acceptable", rank: 1 };
+  }
+  return { preference: "unknown", rank: 0 };
 }
 
 export function extractSalary(

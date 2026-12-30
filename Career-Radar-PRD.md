@@ -20,7 +20,7 @@ The system should automatically discover companies, resolve their careers pages,
 Primary goals: FDE and Product Engineer, independently ranked. Secondary goal: practical AI engineering experience, particularly building and deploying AI-powered products for real users.
 
 - Employment: full-time, contract, internship. Do not exclude junior or mid-level AI roles based on overall career seniority.
-- Geography: US remote or Washington DC metro hybrid; flag ambiguous remote eligibility. Customer-related travel is acceptable.
+- Geography: US remote is preferred. Washington, DC metro hybrid and fully on-site are acceptable. Remote positions requiring occasional customer travel are acceptable. Hybrid and on-site positions outside the DC metro area are generally ineligible. Keep workplace preference separate from location eligibility: a DC-area on-site position remains eligible but ranks below an otherwise comparable remote opportunity. Do not reduce candidate fit or career alignment scores based solely on workplace preference. Flag ambiguous remote eligibility.
 - Compensation: flexible; $150k is not a minimum. Include missing compensation; distinguish hourly, annual and internship pay. Do not infer salary.
 - Company: prefer small and early-stage startups, especially pre-seed, seed, and Series A teams with fewer than 100 employees. YC affiliation is a preference, not a requirement. Do not treat YC affiliation, stage, size, or presence on a startup job board as a hard exclusion or as proof of early stage. Record YC affiliation as confirmed, unconfirmed, or unknown. Record company stage and size when known; otherwise keep them unknown.
 - Background: experienced full-stack engineer with TypeScript, React, React Native, GraphQL, Node.js, product ownership, customer collaboration, consulting and technical education. Candidate profile should be editable locally and evidence-based; do not invent experience.
@@ -71,7 +71,11 @@ Use SQLite migrations and stable identifiers. Suggested entities:
 - career_sources: company ID, careers URL, provider, board ID, discovery status, last checked, error.
 - jobs: company ID, provider, external ID, canonical URL, application URL, title, description, location, remote eligibility, employment type, compensation fields, source URL, source name, attribution, company stage, first/last seen, content hash, open/closed/unknown status.
 - evaluations: job ID, candidate profile version, rubric version, content hash, candidate fit, FDE alignment, product alignment, AI experience alignment, evidence, gaps, eligibility flags, evaluation time.
-- application_state: job ID, status (new, saved, applied, dismissed), notes, updated time.
+- application_state: job ID, status (new, saved, applied, dismissed), notes, updated time. This tracks individual job applications and stays independent from company outreach status.
+- target_startups: canonical company ID, rank, pinned flag, selection source (recommended or manual), queue status (target, moved to outreach, removed), recommendation reason, created time, updated time. Preserve this company-level list across repeated discovery runs. Do not automatically overwrite manually selected, pinned, or reordered targets. Companies may be targeted even when they have no current open position.
+- company_outreach: canonical company ID, outreach status (to contact, contacted, awaiting response, follow up, in conversation, not interested, archived), moved-from-targets time, updated time. Company outreach status is independent from job application status, but both remain connected through the same company and optional job references.
+- outreach_contacts: company ID, contact name, contact title, contact information, profile URL, created time. A company may have multiple contacts.
+- outreach_interactions: company ID, contact ID, optional job ID, outreach channel (LinkedIn, email, X, referral, or other), date contacted, message or notes, response status, next follow-up date, created time. A company may have multiple interactions. Do not send messages automatically.
 - runs: run ID, stage, timestamps, status, counts, errors and optional API/model usage.
 
 Deduplicate by provider/board/external ID and verified canonical URLs across sources; do not merge distinct jobs based solely on title. Preserve user application state across refreshes. Mark jobs closed only on reliable successful complete source refresh or explicit closure, never on a failed fetch. Re-evaluate only new/materially changed jobs or changed candidate/rubric versions.
@@ -93,12 +97,43 @@ Look for evidence of LLM APIs, agents, tool calling, MCP, RAG, evaluations, obse
 Initial tab inclusion: alignment >=75 or an explicit direct role match for the corresponding FDE/Product tab. Thresholds configurable. Sort by tab alignment, then candidate fit, then recency. Do not rank by salary by default. Allow filtering and sorting by candidate fit, employment type, location, salary and freshness. Show low-fit high-alignment roles as stretch opportunities. Jobs can appear in multiple tabs with one shared record.
 
 ## 7. Dashboard
-Three primary tabs:
+Current dashboard MVP tabs:
 1. FDE — customer-facing engineering, technical discovery, integrations, deployments.
 2. Product Engineer — end-to-end product ownership, full-stack delivery, user impact.
 3. AI Experience — practical AI engineering opportunities supporting either career path.
 
 Each job card: title, company, YC batch if known, employment type, location/remote status, compensation if available, first seen, candidate fit, relevant tab alignment, reason to apply, gaps, eligibility flags, direct application URL. Show unknown fields explicitly. Shared save/apply/dismiss status across tabs. Include counts, last successful refresh, partial failures, and empty states. Provide saved/applied views or filters. No automatic applications or outreach in MVP.
+
+Later dashboard tabs, not part of the current MVP:
+4. Target Startups — Phase 4F. A prioritized list of 10 unique startups for proactive founder, hiring manager, and recruiter outreach.
+5. Outreach Pipeline — Phase 4G. Company-level outreach tracking, separate from individual job application tracking.
+
+### Target Startups and Outreach Pipeline
+The goal is to maintain a prioritized list of 10 unique startups to target through founder, hiring manager, and recruiter outreach. This work is on the future roadmap. Do not implement it as part of the current dashboard MVP. Do not send outreach messages automatically.
+
+Target Startups requirements:
+- Automatically recommend the 10 highest-matching unique startups.
+- Rank companies using candidate fit, FDE alignment, Product Engineer alignment, practical AI experience, startup qualification, and workplace preference.
+- Keep FDE and Product Engineer equally prioritized.
+- Prioritize early-stage startups and US remote opportunities.
+- Aggregate multiple relevant job openings under the same company.
+- Explain why each company is recommended.
+- Allow manual add, pin, remove, replace, and reorder.
+- Allow companies to be targeted even if they do not currently have an open position.
+- Suggest the next highest-ranked company when a target is removed or moved into the outreach pipeline.
+- Do not automatically overwrite manually selected targets.
+- Preserve company-level tracking across repeated discovery runs.
+
+Outreach Pipeline requirements:
+- Track company-level outreach separately from individual job applications.
+- Support statuses: To contact, Contacted, Awaiting response, Follow up, In conversation, Not interested, Archived.
+- Allow multiple contacts and outreach interactions per company.
+- For each outreach interaction, store contact name, contact title, contact information or profile URL, outreach channel (LinkedIn, email, X, referral, or other), date contacted, message or notes, response status, and next follow-up date.
+- Once a company is contacted, move it out of the initial target queue and into the outreach pipeline without losing its history.
+- Provide a dedicated view for upcoming and overdue follow-ups.
+- Keep company outreach status and individual job application status independent but connected.
+- Future enhancements may include automated contact discovery, personalized outreach drafts, and follow-up reminders through MCP and Paperclip.
+- Do not implement automated message sending.
 
 ## 8. Agent architecture
 Two Paperclip agents, introduced only after deterministic data pipeline works:
@@ -126,11 +161,20 @@ Use the official Startup.jobs REST API. Comply with attribution, required links,
 ### Phase 2C — Hacker News integration
 Retrieve the latest Who Is Hiring thread through the official Firebase API and investigate Freelancer threads for contract roles. Extract company, role, description, location, employment type, application instructions, company size, funding stage, founder contact, and hiring contact when explicitly provided. Preserve links to original HN comments. Distinguish recently posted opportunities from independently verified active openings. Deduplicate against existing sources. Do not scrape Hacker News HTML. Do not assume every HN employer is a startup. After Phase 2C, stop adding discovery sources. Stop for review before company qualification and AI job matching.
 
-### Phase 3 — Filtering and AI scoring
-Paused until discovery expansion checkpoints are approved. Create editable candidate profile, deterministic eligibility filters and configurable rubrics. Company qualification, including stage and size when known, must occur before AI job scoring. Integrate one configurable LLM provider with structured output, caching and spending limits. Acceptance: fixture tests distinguish direct FDE, direct Product Engineer, AI stepping stone and unrelated roles; retain below-$150k, contracts, internships, unknown salary and stretch roles; handle invalid model output; demonstrate actual evaluated listings if available. Stop.
+### Phase 3A — Startup qualification and company intelligence
+Evaluate unique companies already discovered from Hacker News, Startup.jobs, Brave Search, and ATS sources. Reuse stored metadata and job descriptions before additional search. Research each unique company once and cache the result. Persist website, description, industry, company type, funding stage, employee count or range, founding year, YC affiliation, AI-product evidence, founder and hiring contacts, supporting evidence, source URLs, confidence, and last verified time when available. Classify companies as primary target, likely primary, secondary target, needs research, or outside target. Do not exclude unknown stage or headcount automatically. Do not treat YC affiliation as proof of early stage. Distinguish historical funding events from verified current stages. Track confidence separately for identity, funding stage, headcount, and company type. Do not guess company domains. Generic careers emails and founding-level language are not founder evidence. After Phase 2C, do not add discovery sources. Stop for review before AI job matching.
 
-### Phase 4 — Dashboard
-Implement minimal local web UI (reuse existing frontend if suitable; otherwise React/TypeScript). Add three tabs, ranked cards, filters, shared application status, direct links and refresh metadata. Acceptance: same job can appear in multiple tabs without duplicate records; status changes propagate; ranking uses correct tab score; empty/error states work. Stop.
+### Phase 3 — Filtering and AI scoring
+Create editable candidate profile, deterministic eligibility filters and configurable rubrics. Company qualification, including stage and size when known, must occur before AI job scoring. Integrate one configurable LLM provider with structured output, caching and spending limits. Evaluate candidate fit, FDE alignment, Product Engineer alignment, and practical AI experience independently. Prioritize primary and likely primary companies. Include secondary and needs-research companies when job alignment is strong. Exclude confirmed ineligible locations and outside-target companies from default recommendations. Do not automatically reject stretch opportunities, unfamiliar technologies, lower compensation, contract roles, or internships. Acceptance: fixture tests distinguish direct FDE, direct Product Engineer, AI stepping stone and unrelated roles; retain below-$150k, contracts, internships, unknown salary and stretch roles; handle invalid model output; demonstrate actual evaluated listings if available. Stop.
+
+### Phase 4A — Dashboard MVP
+Implement minimal local web UI (reuse existing frontend if suitable; otherwise React/TypeScript). Add the three job tabs, ranked cards, filters, shared application status, direct links and refresh metadata. Do not add Target Startups or Outreach Pipeline to this MVP. Acceptance: same job can appear in multiple tabs without duplicate records; status changes propagate; ranking uses correct tab score; empty/error states work. Stop.
+
+### Phase 4F — Target Startups
+After the dashboard MVP is approved, create a dedicated Target Startups dashboard tab. Automatically recommend the 10 highest-matching unique startups. Rank companies using candidate fit, FDE alignment, Product Engineer alignment, practical AI experience, startup qualification, and workplace preference. Keep FDE and Product Engineer equally prioritized. Prioritize early-stage startups and US remote opportunities. Aggregate multiple relevant job openings under the same company. Explain why each company is recommended. Allow manual add, pin, remove, replace, and reorder. Allow companies to be targeted even if they do not currently have an open position. Suggest the next highest-ranked company when a target is removed or moved into the outreach pipeline. Do not automatically overwrite manually selected targets. Preserve company-level tracking across repeated discovery runs. This phase is not part of the current dashboard MVP. Stop for review before outreach tracking.
+
+### Phase 4G — Outreach Pipeline
+Create company-level outreach tracking that is separate from individual job application tracking. Support statuses: To contact, Contacted, Awaiting response, Follow up, In conversation, Not interested, Archived. Allow multiple contacts and outreach interactions per company. Store contact name, contact title, contact information or profile URL, outreach channel, date contacted, message or notes, response status, and next follow-up date. Once a company is contacted, move it out of the initial target queue and into the outreach pipeline without losing its history. Provide a dedicated view for upcoming and overdue follow-ups. Keep company outreach status and individual job application status independent but connected. Future enhancements may include automated contact discovery, personalized outreach drafts, and follow-up reminders through MCP and Paperclip. Do not implement automated message sending. This phase is not part of the current dashboard MVP. Stop.
 
 ### Phase 5 — MCP integration
 Expose existing services through MCP, not duplicate business logic. Validate tool discovery/calls and permissions with integration tests. Acceptance: tools can run the discovery and evaluation workflows using persisted data; malformed inputs fail safely. Stop.
@@ -139,13 +183,13 @@ Expose existing services through MCP, not duplicate business logic. Validate too
 Configure two agents, manual runs, weekly company refresh and daily job refresh, with overlap prevention, retry policy and cost controls. Acceptance: demonstrate end-to-end run from source registry to dashboard; repeated runs do not duplicate jobs or incur unnecessary model calls; failures visible and recoverable. Verify scheduling/timezone and document how to run when computer is offline (requires an always-on host). Stop.
 
 ### Phase 7 — Reliability and expansion (after MVP approval)
-Expand company coverage gradually, improve unresolved careers discovery, add optional daily digest and deployment if needed. Founder discovery, outreach drafting, additional job boards and automated applications are out of MVP scope and require separate approval.
+Expand company coverage gradually, improve unresolved careers discovery, add optional daily digest and deployment if needed. Target Startups and the Outreach Pipeline are planned as Phases 4F and 4G after the dashboard MVP. Automated contact discovery, personalized outreach drafts, and follow-up reminders through MCP and Paperclip may follow later. Additional job boards and automated applications remain out of MVP scope. Do not implement automated message sending. These later items require separate approval.
 
 ## 10. Operational requirements
 Provide README with setup, environment variables, migrations, commands, tests, source permission decisions and known limitations. Keep API keys out of source control. Use fixtures for reproducible tests and explicitly distinguish live from sample data. Track source coverage, fetch failures, new/changed jobs, evaluations and model costs. Prefer free or low-cost sources; no paid subscriptions or deployment commitments without approval. Daily runs must be idempotent and recoverable. Never silently claim complete coverage of YC companies or current openings.
 
 ## 11. Definition of MVP done
-A user can open the dashboard and see real, recently retrieved, ranked opportunities at small and early-stage startups across FDE, Product Engineer and AI Experience tabs, including full-time, contract and internship roles, with source-compliant application links and shared tracking. The system refreshes automatically on a configured schedule when hosted on an available runtime, with minimal manual intervention and clear visibility into failures.
+A user can open the dashboard and see real, recently retrieved, ranked opportunities at small and early-stage startups across FDE, Product Engineer and AI Experience tabs, including full-time, contract and internship roles, with source-compliant application links and shared tracking. The system refreshes automatically on a configured schedule when hosted on an available runtime, with minimal manual intervention and clear visibility into failures. Target Startups and the Outreach Pipeline are future phases and are not required for MVP done.
 
 ## 12. First instruction to Cursor
 Read this entire PRD. Begin with Phase 0 only. Inspect the existing repository and propose a safe reset plan, identifying what to remove, retain or migrate. Do not implement later phases until the preceding checkpoint is approved. The previous plan and its step numbers are superseded.

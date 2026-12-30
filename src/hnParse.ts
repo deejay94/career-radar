@@ -1,5 +1,6 @@
 import { detectAts } from "./ats.js";
-import { decodeHtmlEntities, htmlToText } from "./normalizeJob.js";
+import { classifyContacts, extractEmails } from "./contacts.js";
+import { decodeHtmlEntities, htmlToMultilineText, htmlToText } from "./normalizeJob.js";
 import { hnCommentUrl, HN_PROVIDER, HN_SOURCE_NAME, type HnItem } from "./hnApi.js";
 import type { RetrievedJob } from "./retrieveJob.js";
 
@@ -21,8 +22,31 @@ export type ParsedHnPost = {
   seekingWork: boolean;
 };
 
+const LOCATION_HINT =
+  /\b(remote|hybrid|onsite|on-site|washington|dc|united states|usa|u\.s\.|canada|europe|nyc|san francisco|sf|london)\b/i;
+const TITLE_HINT =
+  /\b(engineer|developer|founding|intern|scientist|designer|architect|manager|full[- ]stack|frontend|backend|sre|devops)\b/i;
+
 export function parseHnComment(comment: HnItem, threadKind: "hiring" | "freelancer"): ParsedHnPost | null {
-  const html = decodeHtmlEntities(comment.text ?? "");
+  return parseHnPostText(comment.text ?? "", {
+    threadKind,
+    author: comment.by ?? null,
+    commentId: comment.id,
+    parentId: comment.parent ?? null,
+  });
+}
+
+export function parseHnPostText(
+  raw: string,
+  options: {
+    threadKind: "hiring" | "freelancer";
+    author?: string | null;
+    commentId?: number | null;
+    parentId?: number | null;
+  },
+): ParsedHnPost | null {
+  const html = decodeHtmlEntities(raw);
+  const multiline = htmlToMultilineText(html);
   const text = htmlToText(html);
   if (!text) {
     return null;
@@ -30,16 +54,17 @@ export function parseHnComment(comment: HnItem, threadKind: "hiring" | "freelanc
   if (/\b(applications closed|no longer accepting applications|position filled)\b/i.test(text)) {
     return null;
   }
-  const seekingWork = /\bseeking work\b/i.test(text) && !/\bseeking freelancer\b/i.test(text.split("\n")[0] ?? text);
+  const seekingWork = /\bseeking work\b/i.test(text) && !/\bseeking freelancer\b/i.test(multiline.split("\n")[0] ?? text);
+  const commentUrl = options.commentId ? hnCommentUrl(options.commentId) : "https://news.ycombinator.com/";
   if (seekingWork) {
     return {
-      companyName: comment.by ?? "unknown",
+      companyName: options.author ?? "unknown",
       title: "Seeking work",
       location: null,
       workplaceType: null,
       employmentType: "contract",
       description: text,
-      applicationUrl: hnCommentUrl(comment.id),
+      applicationUrl: commentUrl,
       applicationInstructions: null,
       hiringContact: null,
       founderContact: null,
@@ -51,36 +76,32 @@ export function parseHnComment(comment: HnItem, threadKind: "hiring" | "freelanc
     };
   }
 
-  const headerHtml = html.split(/<p>/i)[0] ?? html;
-  const header = htmlToText(headerHtml) || text.split(/(?<=\S)\s{2,}|\n/)[0] || text;
-  const parts = header.split("|").map((part) => part.trim()).filter(Boolean);
-  const companyName = truncate(cleanCompany(parts[0] ?? "") || comment.by || "unknown", 80);
-  const title = truncate(parts[1] || inferTitle(text) || "Engineering role", 120);
-  const location = inferLocation(parts, text);
-  const workplaceType = inferWorkplace(parts, text);
-  const employmentType =
-    threadKind === "freelancer" ? "contract" : inferEmployment(parts, text);
+  const header = extractHeader(multiline, text);
   const links = extractLinks(html);
   const emails = extractEmails(text);
+  const contacts = classifyContacts(text, emails);
   const atsUrl = links.find((link) => detectAts(link)) ?? null;
-  const applyUrl = atsUrl ?? links.find((link) => /apply|jobs|careers|greenhouse|lever|ashby/i.test(link)) ?? hnCommentUrl(comment.id);
-  const hiringContact = emails.find((email) => /hiring|jobs|talent|careers|recruit/i.test(email)) ?? emails[0] ?? null;
-  const founderContact = emails.find((email) => /founder|ceo|founders/i.test(email)) ?? null;
+  const applyUrl =
+    atsUrl ?? links.find((link) => /apply|jobs|careers|greenhouse|lever|ashby|tally\.so/i.test(link)) ?? commentUrl;
+  const website =
+    header.website ??
+    links.find((link) => !detectAts(link) && !/ycombinator\.com|news\.ycombinator|tally\.so/i.test(link)) ??
+    websiteFromEmail(contacts.hiringContact ?? contacts.founderContact);
 
   return {
-    companyName,
-    title,
-    location,
-    workplaceType,
-    employmentType,
+    companyName: truncate(header.companyName || options.author || "unknown", 80),
+    title: truncate(header.title || inferTitle(text) || "Engineering role", 120),
+    location: header.location ?? inferLocation(text),
+    workplaceType: inferWorkplace(`${header.location ?? ""} ${text}`),
+    employmentType: options.threadKind === "freelancer" ? "contract" : inferEmployment(`${header.employment ?? ""} ${text}`),
     description: text,
     applicationUrl: applyUrl,
-    applicationInstructions: buildInstructions(applyUrl, emails, hnCommentUrl(comment.id)),
-    hiringContact,
-    founderContact,
+    applicationInstructions: buildInstructions(applyUrl, emails, commentUrl),
+    hiringContact: contacts.hiringContact,
+    founderContact: contacts.founderContact,
     companyStage: extractStage(text),
     companySize: extractSize(text),
-    companyWebsite: links.find((link) => !detectAts(link) && !/ycombinator\.com|news\.ycombinator/i.test(link)) ?? null,
+    companyWebsite: website,
     atsUrl,
     seekingWork: false,
   };
@@ -121,38 +142,169 @@ export function hnPostToRetrieved(comment: HnItem, parsed: ParsedHnPost): Retrie
   };
 }
 
-function cleanCompany(value: string): string {
-  return value.replace(/^(seeking freelancer|who is hiring)\s*[:|-]?\s*/i, "").replace(/\s+\(.*https?:.*$/i, "").trim();
+function extractHeader(
+  multiline: string,
+  text: string,
+): { companyName: string; title: string | null; location: string | null; employment: string | null; website: string | null } {
+  const firstLine = (multiline.split("\n").find((line) => line.trim()) ?? text).replace(/^\*+|\*+$/g, "").trim();
+  const hiringBanner = firstLine.match(/^\*?([A-Z0-9][\w.&+-]{1,40})\s+is hiring:\s*(.+)$/i);
+  if (hiringBanner) {
+    const rest = hiringBanner[2] ?? "";
+    const [roles, location] = rest.split("|").map((part) => part.trim());
+    return {
+      companyName: cleanCompany(hiringBanner[1] ?? ""),
+      title: roles || inferTitle(text),
+      location: preferredLocation(text, location),
+      employment: labeledValue(text, "employment"),
+      website: extractWebsite(text),
+    };
+  }
+
+  const dashed = firstLine.match(/^([A-Z0-9][\w.&+-]{1,40})\s+--\s+(https?:\/\/\S+)\s+--\s+(.+)$/i);
+  if (dashed) {
+    return {
+      companyName: cleanCompany(dashed[1] ?? ""),
+      title: inferTitle(text),
+      location: preferredLocation(text, dashed[3]),
+      employment: labeledValue(text, "employment"),
+      website: dashed[2] ?? extractWebsite(text),
+    };
+  }
+
+  const parts = firstLine.split("|").map((part) => part.replace(/^\*+|\*+$/g, "").trim()).filter(Boolean);
+  if (parts.length >= 2) {
+    const first = parts[0] ?? "";
+    const second = parts[1] ?? "";
+    if (looksLikeJobTitle(first) && !looksLikeCompanyName(first)) {
+      return {
+        companyName: inferCompanyFromBody(text) || first,
+        title: first,
+        location: preferredLocation(text, looksLikeLocation(second) ? second : null),
+        employment: parts.find((part) => /\b(full[- ]time|contract|intern)/i.test(part)) ?? labeledValue(text, "employment"),
+        website: extractWebsite(text),
+      };
+    }
+    const title = looksLikeLocation(second) && !looksLikeJobTitle(second) ? inferTitle(text) : second;
+    const locationSource =
+      parts.find((part, index) => index > 0 && looksLikeLocation(part)) ??
+      labeledValue(text, "location") ??
+      (looksLikeLocation(second) ? second : inferLocation(text));
+    const location = preferredLocation(text, locationSource);
+    return {
+      companyName: cleanCompany(first),
+      title,
+      location,
+      employment: parts.find((part) => /\b(full[- ]time|contract|intern)/i.test(part)) ?? labeledValue(text, "employment"),
+      website: extractWebsite(text),
+    };
+  }
+
+  const companyGuess = cleanCompany(firstLine.split(/[.|]/)[0] ?? "");
+  return {
+    companyName: looksLikeCompanyName(companyGuess) ? companyGuess : inferCompanyFromBody(text) || companyGuess,
+    title: inferTitle(text),
+    location: preferredLocation(text, null),
+    employment: labeledValue(text, "employment"),
+    website: extractWebsite(text),
+  };
 }
 
-function truncate(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max - 1).trim()}…` : value;
+function looksLikeLocation(value: string): boolean {
+  const cleaned = sanitizeLocation(value);
+  return Boolean(cleaned && LOCATION_HINT.test(cleaned));
+}
+
+function preferredLocation(text: string, headerLocation?: string | null): string | null {
+  return sanitizeLocation(labeledValue(text, "location")) ?? sanitizeLocation(headerLocation) ?? sanitizeLocation(inferLocation(text));
+}
+
+function sanitizeLocation(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  let cleaned = value.replace(/^\*+|\*+$/g, "").trim();
+  cleaned = (cleaned.split(/\s*\*\s*/)[0] ?? cleaned).trim();
+  cleaned = cleaned.replace(/\s+/g, " ");
+  const leading = cleaned.match(
+    /^(.{2,120}?)(?:\s+(?:we(?:'re| are)|i(?:'m| am)|apply|join)\b|[.!?]\s+[A-Z]|\s+https?:\/\/)/i,
+  );
+  if (leading?.[1]) {
+    cleaned = leading[1].replace(/[.,;:]+$/, "").trim();
+  }
+  if (!cleaned) {
+    return null;
+  }
+  if (
+    cleaned.length > 120 ||
+    /\b(is hiring|we're|we are|i'm|apply at|https?:\/\/)\b/i.test(cleaned) ||
+    /[.!?]\s+[A-Z]/.test(cleaned)
+  ) {
+    return null;
+  }
+  return cleaned;
+}
+
+function looksLikeJobTitle(value: string): boolean {
+  return TITLE_HINT.test(value) && value.length < 80;
+}
+
+function looksLikeCompanyName(value: string): boolean {
+  return Boolean(value) && value.length <= 60 && !looksLikeJobTitle(value) && !/^https?:/i.test(value);
+}
+
+function cleanCompany(value: string): string {
+  return value
+    .replace(/^(seeking freelancer|who is hiring)\s*[:|-]?\s*/i, "")
+    .replace(/\s+\(.*https?:.*$/i, "")
+    .replace(/\s+\((?:yc\s*)?[sw]\d{2}.*$/i, "")
+    .replace(/\s+\((?:pre[- ]seed|seed|series\s+[a-d]).*$/i, "")
+    .replace(/\s+--\s+https?:.*$/i, "")
+    .replace(/[*]+/g, "")
+    .trim();
+}
+
+function inferCompanyFromBody(text: string): string | null {
+  const via = text.match(/\bvia\s+([A-Z][\w.&+-]{1,40})\b/);
+  if (via?.[1]) {
+    return via[1];
+  }
+  const named = text.match(/\b([A-Z][\w.&+-]{1,40})\s+\(https?:\/\//);
+  return named?.[1] ?? null;
 }
 
 function inferTitle(text: string): string | null {
+  const labeled = labeledValue(text, "role") ?? labeledValue(text, "position");
+  if (labeled) {
+    return labeled;
+  }
   const match = text.match(
-    /\b(Forward Deployed Engineer|Product Engineer|Founding Engineer|Applied AI Engineer|AI Engineer|Software Engineer|Full[- ]stack Engineer)\b/i,
+    /\b(Forward Deployed Engineer|Product Engineer|Founding Engineer|Applied AI Engineer|AI Engineer|Software Engineer|Full[- ]stack Engineer|Full[- ]Stack Developer|Support Engineer)\b/i,
   );
   return match?.[1] ?? null;
 }
 
-function inferLocation(parts: string[], text: string): string | null {
-  const fromHeader = parts.find((part) =>
-    /\b(remote|hybrid|onsite|on-site|washington|dc|united states|usa|u\.s\.)\b/i.test(part),
-  );
-  return fromHeader ?? (/\bremote\b/i.test(text) ? "Remote" : null);
+function inferLocation(text: string): string | null {
+  const labeled = sanitizeLocation(labeledValue(text, "location"));
+  if (labeled) {
+    return labeled;
+  }
+  const remoteUs = text.match(/\bremote(?:\s*[-:(]\s*|\s+)(?:us|u\.s\.|united states)[^.\n]{0,40}/i);
+  if (remoteUs) {
+    return sanitizeLocation(remoteUs[0]);
+  }
+  return /\bremote\b/i.test(text) ? "Remote" : null;
 }
 
-function inferWorkplace(parts: string[], text: string): string | null {
-  const haystack = `${parts.join(" ")} ${text}`.toLowerCase();
+function inferWorkplace(text: string): string | null {
+  const haystack = text.toLowerCase();
   if (/\bhybrid\b/.test(haystack)) return "hybrid";
   if (/\b(remote|work from home)\b/.test(haystack)) return "remote";
   if (/\b(onsite|on-site|in[- ]office)\b/.test(haystack)) return "onsite";
   return null;
 }
 
-function inferEmployment(parts: string[], text: string): string | null {
-  const haystack = `${parts.join(" ")} ${text}`.toLowerCase();
+function inferEmployment(text: string): string | null {
+  const haystack = text.toLowerCase();
   if (/\b(intern|internship)\b/.test(haystack)) return "internship";
   if (/\b(contract|contractor|freelance)\b/.test(haystack)) return "contract";
   if (/\bfull[- ]time\b/.test(haystack)) return "full-time";
@@ -165,16 +317,34 @@ function extractStage(text: string): string | null {
 }
 
 function extractSize(text: string): string | null {
-  const match = text.match(/\b(?:team of|we(?:'re| are) a team of|)\s*(\d{1,4})\s*(?:person|people|engineers?|employees?)?\b/i);
-  if (match?.[1] && /\b(team of|engineers?|employees?|people|person)\b/i.test(match[0])) {
+  const match = text.match(/\b(?:team of|we(?:'re| are) a team of)\s*(\d{1,4})\b/i);
+  if (match?.[1]) {
     return match[1];
   }
   const engineers = text.match(/\b(\d{1,3})\s+(?:person|people|engineers?|employees?)\b/i);
   return engineers?.[1] ?? null;
 }
 
-function extractEmails(text: string): string[] {
-  return [...text.matchAll(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi)].map((match) => match[0]!.toLowerCase());
+function labeledValue(text: string, label: string): string | null {
+  const match = text.match(new RegExp(`\\*?\\b${label}\\*?\\s*:\\s*\\*?\\s*([^|*\\n]{2,80})`, "i"));
+  return match?.[1]?.trim() ?? null;
+}
+
+function extractWebsite(text: string): string | null {
+  const match = text.match(/https?:\/\/[^\s)]+/i);
+  if (!match) {
+    return null;
+  }
+  const url = match[0].replace(/[.,;]+$/, "");
+  return detectAts(url) || /ycombinator\.com|tally\.so/i.test(url) ? null : url;
+}
+
+function websiteFromEmail(email: string | null): string | null {
+  const domain = email?.split("@")[1];
+  if (!domain || /gmail\.com|protonmail\.com|yahoo\.com|hotmail\.com/i.test(domain)) {
+    return null;
+  }
+  return `https://${domain}`;
 }
 
 function extractLinks(html: string): string[] {
@@ -189,6 +359,10 @@ function extractLinks(html: string): string[] {
     links.add(match[0]!.replace(/[.,;]+$/, ""));
   }
   return [...links];
+}
+
+function truncate(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1).trim()}…` : value;
 }
 
 function buildInstructions(applyUrl: string, emails: string[], commentUrl: string): string {

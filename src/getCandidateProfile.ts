@@ -18,6 +18,10 @@ const evidenceSchema = z.strictObject({
   technologies: z.array(nonEmptyString).min(1),
   setting: z.enum(["professional", "personal"]),
   timeframe: nonEmptyString,
+  category: z
+    .enum(["professional_experience", "personal_project", "transferable_skill", "developing_proficiency"])
+    .optional(),
+  proficiency: z.enum(["demonstrated", "developing"]).optional(),
 });
 
 const candidateProfileSchema = z.strictObject({
@@ -29,7 +33,26 @@ const candidateProfileSchema = z.strictObject({
     companyStages: z.array(nonEmptyString).optional(),
     employeeRange: nonEmptyString.optional(),
     industries: z.array(nonEmptyString).optional(),
+    workplacePriority: z.array(nonEmptyString).optional(),
   }),
+  background: z
+    .strictObject({
+      softwareEngineeringExperience: nonEmptyString.optional(),
+      teachingMentoringExperience: nonEmptyString.optional(),
+      education: nonEmptyString.optional(),
+      workAuthorization: nonEmptyString.optional(),
+      travel: nonEmptyString.optional(),
+    })
+    .optional(),
+  careerIntentions: z
+    .strictObject({
+      primaryGoals: z.array(nonEmptyString).min(1),
+      steppingStones: z.array(nonEmptyString).optional(),
+      openTo: z.array(nonEmptyString).optional(),
+      priorities: z.array(nonEmptyString).optional(),
+      scoringNotes: z.array(nonEmptyString).optional(),
+    })
+    .optional(),
   evidence: z.array(evidenceSchema).min(1),
 });
 
